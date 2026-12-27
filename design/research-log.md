@@ -665,3 +665,31 @@ Rules:
 - **Applied:** ChampionshipCircuit/TimeTrial/TwoPlayerVs implement the mode
   rules above; OptionsMenu exposes the six spec entries; records persist
   through the new SaveService. No spec conflict.
+
+## 6.5 — Stunt Mode scoring loop
+- **Date:** 2026-12-27
+- **Queries:**
+  1. "Wave Race 64 Stunt Mode scoring checkpoints rings time limit tricks flip barrel roll handstand"
+- **Sources:**
+  - https://www.nintendo.com/eu/media/downloads/games_8/emanuals/nintendo_8/Manual_Nintendo64_WaveRace64_EN.pdf ("Stunt Mode" section)
+  - https://gamefaqs.gamespot.com/n64/199278-wave-race-64/faqs/12009 (Pyro_Vesten FAQ, "STUNT MODE")
+  - https://gamefaqs.gamespot.com/n64/199278-wave-race-64/faqs/3345 (Tinister FAQ, "STUNTS" list with point values)
+- **Findings:**
+  1. The manual confirms the spec loop exactly: Check Points split the course into
+     four sections, each must be passed within its time limit or the run ends;
+     Time Score = 5 points per 0.1 s remaining at a checkpoint; Ring Score = 50
+     points per ring with each consecutive ring adding +50, resetting to 50 on a
+     miss; Stunt Score depends on the acrobatic move type and the accuracy of the
+     performance.
+  2. The Tinister FAQ lists WR64 stunt point values (Handstand 310+, Ride
+     standing 135+, Backflip 1100+, Double backflip 2200+, Barrel roll 1400+,
+     Ride backwards 550+), confirming stunt scores scale with move type and that
+     multi-rotation moves (somersault/double flip) are worth the most.
+  3. The manual/FAQ confirm tricks are launched from ramps ("There are extra
+     ramps for air tricks laid out all over the course") and that landing
+     accuracy splits full vs. half points ("100% ... 50% for a minor mistake" —
+     Japanese strategy page quoting the same rule).
+- **Applied:** StuntRun implements the four-section checkpoint loop, the
+  5-per-tenth time score, the 50/+50 ring chain, move-type base points scaled by
+  accuracy (sloppy = 50%) and a ramp speed gate; base values are the FAQ values
+  ÷ 10 (see assumptions-log 6.5). No spec conflict.

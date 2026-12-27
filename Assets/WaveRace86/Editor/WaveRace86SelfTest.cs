@@ -119,6 +119,14 @@ public static class WaveRace86SelfTest
         // and the three race modes (championship circuit, time trials, 2P VS).
         CheckPersistenceAndModes();
 
+        // Task 6.5: stunt-mode scoring loop — checkpoint time score (6.5 s →
+        // 325 points), the consecutive-ring chain (5 rings → 750), stunt base
+        // points with 50% sloppy landings, the repeat penalty (3rd attempt
+        // scores less), the ramp speed gate and failed jumps, the 4-checkpoint
+        // run with its deadline, and the CheckpointGate/RingGate/TrickDetector
+        // adapters forwarding synthetic events.
+        CheckStuntSystem();
+
         if (s_failures > 0)
         {
             throw new Exception(
@@ -3388,6 +3396,314 @@ public static class WaveRace86SelfTest
         finally
         {
             UnityEngine.Object.DestroyImmediate(go);
+        }
+    }
+
+    // --- Task 6.5: Stunt Mode scoring loop -----------------------------------
+
+    /// <summary>StuntRun + the three Stunt adapters: checkpoint time score
+    /// (6.5 s → 325), ring chain (5 consecutive → 750, miss resets to 50),
+    /// stunt base points with accuracy and repeat penalty, ramp speed gate,
+    /// failed jumps, the 4-checkpoint run and its deadline, gesture
+    /// classification and synthetic event forwarding (specs/stunt-system).</summary>
+    private static void CheckStuntSystem()
+    {
+        CheckStuntTimeScore();
+        CheckStuntRingChain();
+        CheckStuntMoveScoring();
+        CheckStuntRampGate();
+        CheckStuntRunEnd();
+        CheckStuntGestureClassification();
+        CheckStuntAdapters();
+    }
+
+    /// <summary>Time Score: 5 points per 0.1 s remaining at a checkpoint;
+    /// 6.5 s → 325 (spec scenario), then the clock resets for the next
+    /// section.</summary>
+    private static void CheckStuntTimeScore()
+    {
+        StuntRun run = new StuntRun(30f);
+        Check("Stunt run starts with the full checkpoint limit",
+            Mathf.Approximately(run.TimeRemaining, 30f) && run.CheckpointsPassed == 0);
+
+        run.Tick(23.5f); // 30 − 23.5 = 6.5 s left
+        Check("Tick drains the checkpoint clock",
+            Mathf.Approximately(run.TimeRemaining, 6.5f) && !run.IsRunOver);
+        Check("Passing a checkpoint with 6.5 s left scores 325 time points",
+            run.PassCheckpoint() && run.TimeScore == 325);
+        Check("Passing a checkpoint resets the clock for the next section",
+            Mathf.Approximately(run.TimeRemaining, 30f) && run.CheckpointsPassed == 1);
+
+        // Fractional remainders floor to whole tenths (6.55 s → 65 tenths).
+        StuntRun fractional = new StuntRun(30f);
+        fractional.Tick(23.45f);
+        fractional.PassCheckpoint();
+        Check("Partial tenths do not score (6.55 s → 325, not 330)",
+            fractional.TimeScore == 325);
+
+        // A dead-even 6.5 s straight from the constructor also scores 325.
+        StuntRun exact = new StuntRun(6.5f);
+        exact.PassCheckpoint();
+        Check("6.5 s limit passed immediately scores 325", exact.TimeScore == 325);
+    }
+
+    /// <summary>Ring Score: 50 per ring, +50 per consecutive ring (5 →
+    /// 50+100+150+200+250 = 750), a miss resets the chain to 50.</summary>
+    private static void CheckStuntRingChain()
+    {
+        StuntRun run = new StuntRun();
+        for (int i = 0; i < 5; i++)
+        {
+            run.PassRing();
+        }
+        Check("5 consecutive rings score 750 (50+100+150+200+250)", run.RingScore == 750);
+
+        run.MissRing();
+        Check("A missed ring keeps the earned points", run.RingScore == 750);
+        run.PassRing();
+        Check("The ring after a miss scores the 50-point base again",
+            run.RingScore == 800);
+        run.PassRing();
+        Check("The chain climbs again after the reset (900)", run.RingScore == 900);
+    }
+
+    /// <summary>Stunt Score: base points per move type, 50% for sloppy
+    /// landings, and the repeat penalty from the 3rd attempt on (spec
+    /// scenarios "Successful flip", "Sloppy landing", "Third handstand").</summary>
+    private static void CheckStuntMoveScoring()
+    {
+        // Clean vs sloppy landing.
+        StuntRun run = new StuntRun();
+        Check("Flip starts above the ramp speed gate",
+            run.TryStartMove(TrickMoveType.Flip, 20f));
+        Check("Clean flip scores its full base (110)", run.CompleteMove(true) == 110);
+        Check("Sloppy flip landing scores 50% (55)",
+            run.TryStartMove(TrickMoveType.Flip, 20f) && run.CompleteMove(false) == 55);
+        Check("Stunt score accumulates (165)", run.StuntScore == 165);
+
+        // Repeat penalty: attempts 1–2 full, 3rd onwards halved.
+        StuntRun repeats = new StuntRun();
+        repeats.TryStartMove(TrickMoveType.Handstand, 20f);
+        int first = repeats.CompleteMove(true);
+        repeats.TryStartMove(TrickMoveType.Handstand, 20f);
+        int second = repeats.CompleteMove(true);
+        repeats.TryStartMove(TrickMoveType.Handstand, 20f);
+        int third = repeats.CompleteMove(true);
+        Check("First two handstands score the full base (30)",
+            first == 30 && second == 30 && first == StuntRun.BaseStuntPoints(TrickMoveType.Handstand));
+        Check("Third handstand scores less than the first (repeat penalty)",
+            third < first && third == 15);
+        Check("Repeat attempts are recorded per move",
+            repeats.AttemptsOf(TrickMoveType.Handstand) == 3
+            && repeats.AttemptsOf(TrickMoveType.Flip) == 0);
+
+        // Base values follow the WR64 FAQ ÷ 10 mapping (assumptions-log 6.5).
+        Check("Base points per move type",
+            StuntRun.BaseStuntPoints(TrickMoveType.Flip) == 110
+            && StuntRun.BaseStuntPoints(TrickMoveType.BarrelRoll) == 140
+            && StuntRun.BaseStuntPoints(TrickMoveType.Handstand) == 30
+            && StuntRun.BaseStuntPoints(TrickMoveType.Backwards) == 55
+            && StuntRun.BaseStuntPoints(TrickMoveType.Standing) == 15
+            && StuntRun.BaseStuntPoints(TrickMoveType.Somersault) == 220);
+    }
+
+    /// <summary>Ramp speed gate and failed jumps: below the minimum speed no
+    /// move starts and nothing scores; a jump that never lands scores nothing
+    /// (spec scenarios "Too slow for a ramp" and the Ramp speed requirement).</summary>
+    private static void CheckStuntRampGate()
+    {
+        StuntRun run = new StuntRun();
+        Check("Ramp below the minimum speed starts no move",
+            !run.TryStartMove(TrickMoveType.BarrelRoll, StuntRun.RampMinimumSpeed - 0.5f));
+        Check("A gated move awards no points",
+            run.CompleteMove(true) == 0 && run.StuntScore == 0 && run.ActiveMove == TrickMoveType.None);
+        Check("Exactly the minimum speed passes the gate",
+            run.TryStartMove(TrickMoveType.BarrelRoll, StuntRun.RampMinimumSpeed));
+        run.ReportFailedJump();
+        Check("A failed jump awards no points",
+            run.CompleteMove(true) == 0 && run.StuntScore == 0);
+        Check("A failed jump does not count as an attempt",
+            run.AttemptsOf(TrickMoveType.BarrelRoll) == 0);
+
+        // Gating also applies to ground moves (handstand etc.) uniformly.
+        Check("Ground moves use the same speed gate",
+            !run.TryStartMove(TrickMoveType.Handstand, 5f));
+    }
+
+    /// <summary>The 4-checkpoint run: passing all four sections completes it,
+    /// the deadline ending the clock ends it with the current total shown, and
+    /// events after the end are ignored.</summary>
+    private static void CheckStuntRunEnd()
+    {
+        StuntRun run = new StuntRun(10f);
+        run.PassRing(); // 50 ring points before the first checkpoint
+        for (int i = 0; i < StuntRun.CheckpointCount; i++)
+        {
+            Check($"Checkpoint {i + 1} of 4 passes", run.PassCheckpoint());
+        }
+        Check("Passing all 4 checkpoints completes the run",
+            run.End == StuntRunEnd.Completed && run.IsRunOver && run.CheckpointsPassed == 4);
+        Check("No 5th checkpoint pass", !run.PassCheckpoint());
+        Check("TotalScore is Time + Ring + Stunt",
+            run.TotalScore == run.TimeScore + run.RingScore + run.StuntScore);
+        run.PassRing();
+        Check("Ring passes after the run ended are ignored", run.RingScore == 50);
+
+        // Deadline: the clock expiring ends the run with the current total.
+        StuntRun deadline = new StuntRun(5f);
+        deadline.PassRing();
+        deadline.Tick(5.1f);
+        Check("Exceeding the checkpoint limit ends the run (TimeUp)",
+            deadline.End == StuntRunEnd.TimeUp && deadline.IsRunOver);
+        Check("The ended run keeps its current total score",
+            deadline.TotalScore == deadline.RingScore && deadline.TotalScore == 50);
+        Check("Checkpoints after time-up do not score", !deadline.PassCheckpoint());
+        Check("Time-up zeroes the remaining clock",
+            Mathf.Approximately(deadline.TimeRemaining, 0f));
+    }
+
+    /// <summary>TrickDetector.ClassifyGesture maps stick gestures to the six
+    /// spec moves (shapes from the WR64 manual/FAQ, research-log 6.5).</summary>
+    private static void CheckStuntGestureClassification()
+    {
+        List<Vector2> flip = new List<Vector2> { new Vector2(0f, 0.8f), new Vector2(0f, -0.8f) };
+        Check("Airborne up-then-down classifies as Flip",
+            TrickDetector.ClassifyGesture(flip, airborne: true, throttleReleased: false)
+            == TrickMoveType.Flip);
+
+        List<Vector2> somersault = new List<Vector2>
+        {
+            new Vector2(0f, 0.8f), new Vector2(0f, -0.8f),
+            new Vector2(0f, 0.8f), new Vector2(0f, -0.8f),
+        };
+        Check("Airborne double rotation classifies as Somersault",
+            TrickDetector.ClassifyGesture(somersault, airborne: true, throttleReleased: false)
+            == TrickMoveType.Somersault);
+
+        List<Vector2> roll = new List<Vector2> { new Vector2(-0.8f, 0f), new Vector2(0.8f, 0f) };
+        Check("Airborne horizontal sweep classifies as Barrel Roll",
+            TrickDetector.ClassifyGesture(roll, airborne: true, throttleReleased: false)
+            == TrickMoveType.BarrelRoll);
+
+        List<Vector2> handstand = new List<Vector2> { new Vector2(0f, -0.8f), new Vector2(0f, 0.8f) };
+        Check("Throttle-released down-then-up classifies as Handstand",
+            TrickDetector.ClassifyGesture(handstand, airborne: false, throttleReleased: true)
+            == TrickMoveType.Handstand);
+        Check("The same gesture without throttle release is not a Handstand",
+            TrickDetector.ClassifyGesture(handstand, airborne: false, throttleReleased: false)
+            == TrickMoveType.None);
+
+        // Clockwise arc (negative rotation) held down = Backwards.
+        List<Vector2> backwards = new List<Vector2>
+        {
+            new Vector2(0.8f, 0f), new Vector2(0.5f, -0.5f), new Vector2(0f, -0.8f),
+        };
+        Check("Clockwise rotation held down classifies as Backwards",
+            TrickDetector.ClassifyGesture(backwards, airborne: false, throttleReleased: false)
+            == TrickMoveType.Backwards);
+
+        // Counter-clockwise arc (positive rotation) held up = Standing.
+        List<Vector2> standing = new List<Vector2>
+        {
+            new Vector2(0.8f, 0f), new Vector2(0.5f, 0.5f), new Vector2(0f, 0.8f),
+        };
+        Check("Counter-clockwise rotation held up classifies as Standing",
+            TrickDetector.ClassifyGesture(standing, airborne: false, throttleReleased: false)
+            == TrickMoveType.Standing);
+
+        Check("A tiny nudge classifies as no move",
+            TrickDetector.ClassifyGesture(
+                new List<Vector2> { new Vector2(0f, 0.1f), new Vector2(0.1f, 0f) },
+                airborne: false, throttleReleased: false) == TrickMoveType.None);
+        Check("Fewer than two samples classify as no move",
+            TrickDetector.ClassifyGesture(new List<Vector2> { Vector2.up }, true, false)
+            == TrickMoveType.None);
+    }
+
+    /// <summary>The three trigger adapters forward synthetic events to the
+    /// bound StuntRun and stay defensive when unbound (BuoyPassage pattern).</summary>
+    private static void CheckStuntAdapters()
+    {
+        GameObject go = new GameObject("StuntAdaptersSelfTest");
+        try
+        {
+            StuntRun run = new StuntRun(30f);
+            CheckpointGate gate = go.AddComponent<CheckpointGate>();
+            RingGate ring = go.AddComponent<RingGate>();
+            TrickDetector detector = go.AddComponent<TrickDetector>();
+            gate.Bind(run);
+            ring.Bind(run);
+            detector.Bind(run);
+            gate.CheckpointIndex = 2;
+            Check("CheckpointGate carries its section index", gate.CheckpointIndex == 2);
+
+            // Checkpoint pass through the adapter: 6.5 s left → 325.
+            run.Tick(23.5f);
+            gate.ReportCheckpointReached();
+            Check("CheckpointGate forwards the pass (325 time points)", run.TimeScore == 325);
+
+            // Ring chain through the adapter.
+            for (int i = 0; i < 5; i++)
+            {
+                ring.ReportRingPassed();
+            }
+            Check("RingGate forwards 5 passes (750 ring points)", run.RingScore == 750);
+            ring.ReportRingMissed();
+            ring.ReportRingPassed();
+            Check("RingGate forwards a miss + rebuild (800 ring points)", run.RingScore == 800);
+
+            // Trick events through the detector: gate, land, fail.
+            int startedMoves = 0;
+            int scoredMoves = 0;
+            int lastPoints = -1;
+            detector.MoveStarted += move => startedMoves++;
+            detector.MoveScored += (move, points) => { scoredMoves++; lastPoints = points; };
+            Check("Detector refuses a too-slow ramp start",
+                !detector.ReportMoveStart(TrickMoveType.Flip, 8f) && startedMoves == 0);
+            Check("Detector starts a fast enough flip",
+                detector.ReportMoveStart(TrickMoveType.Flip, 20f) && startedMoves == 1);
+            detector.ReportMoveLanded(cleanLanding: true);
+            Check("Detector reports the landed flip's points (110)",
+                scoredMoves == 1 && lastPoints == 110 && run.StuntScore == 110);
+            detector.ReportMoveStart(TrickMoveType.BarrelRoll, 20f);
+            detector.ReportFailedJump();
+            detector.ReportMoveLanded(cleanLanding: true);
+            Check("A failed jump scores nothing through the detector",
+                scoredMoves == 1 && run.StuntScore == 110);
+
+            // Gesture buffer: samples accumulate between resets and the
+            // instance classifier sees them.
+            detector.ResetGesture();
+            Check("Reset gesture buffer classifies as no move",
+                detector.ClassifyCurrentGesture(true, false) == TrickMoveType.None);
+            detector.ReportStickSample(new Vector2(0f, 0.8f));
+            detector.ReportStickSample(new Vector2(0f, -0.8f));
+            Check("Recorded samples feed the instance classifier (Flip)",
+                detector.ClassifyCurrentGesture(true, false) == TrickMoveType.Flip);
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(go);
+        }
+
+        // Unbound adapters must not throw (thin, defensive — BuoyPassage pattern).
+        GameObject loose = new GameObject("StuntAdaptersUnbound");
+        try
+        {
+            CheckpointGate gate = loose.AddComponent<CheckpointGate>();
+            RingGate ring = loose.AddComponent<RingGate>();
+            TrickDetector detector = loose.AddComponent<TrickDetector>();
+            gate.ReportCheckpointReached();
+            ring.ReportRingPassed();
+            ring.ReportRingMissed();
+            detector.ReportMoveStart(TrickMoveType.Flip, 20f);
+            detector.ReportMoveLanded(true);
+            detector.ReportFailedJump();
+            Check("Unbound stunt adapters ignore their events", true);
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(loose);
         }
     }
 

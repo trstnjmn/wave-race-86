@@ -1021,3 +1021,21 @@ itself instead of asking the user. Format per entry:
 - **Sources:** specs/game-modes/spec.md "Time trials" (1/1000 s, initials, N/C
   markers); specs/courses-and-waves/spec.md (Normal ranks).
 - **Task:** 6.4
+
+- **Q:** Which concrete numbers does task 6.5 use for stunt base points, the
+  ramp speed gate, the checkpoint time limit and the repeat penalty, which the
+  stunt-system spec leaves open ("based on move type and accuracy")?
+- **Decision:** Base Stunt points per move = WR64 FAQ values ÷ 10 rounded to
+  clean numbers (research-log 6.5): Flip 110 (1100), Barrel Roll 140 (1400),
+  Handstand 30 (310), Backwards 55 (550), Standing 15 (135), Somersault 220
+  (double backflip 2200 — multi-rotation moves score most). Landing accuracy:
+  clean = 100%, sloppy = 50% (spec scenario). Repeat penalty: attempts 1–2 of a
+  move score in full, the 3rd and every later attempt score 50% (spec:
+  "Repeating the same acrobatic move after the second attempt SHALL award fewer
+  points"; scenario "third handstand lower than the first"). Ramp speed gate:
+  `StuntRun.RampMinimumSpeed = 12 m/s` (below cruise speed 18, so a slow approach
+  fails while normal riding passes); a move started but not landed (failed jump)
+  awards 0. Checkpoint limit default 30 s per section, 4 sections per spec.
+- **Sources:** specs/stunt-system/spec.md (all five requirements);
+  design/research-log.md entry 6.5 (manual + Tinister FAQ point values).
+- **Task:** 6.5
