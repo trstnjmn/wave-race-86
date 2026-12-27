@@ -798,3 +798,11 @@ Rules:
   orientation for Time Trials / 2P VS; RecordStore already keys records by
   (courseId, variant) — dedicated separate-record self-tests added. No spec
   conflict.
+
+## 7.3 — Full verification sweep and README build/AppImage commands (tooling)
+- **Query:** skipped — pure tooling/build task (headless self-test sweep,
+  `openspec validate`, README build/AppImage command documentation), no
+  Wave Race 64 gameplay topic involved.
+- **Sources:** n/a
+- **Findings:** n/a
+- **Applied:** no change; specs already definitive.

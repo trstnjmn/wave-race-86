@@ -9,8 +9,8 @@ with a low-poly, semi-realistic art style and gamepad support.
 - Phase 2 (later): Windows build.
 - Phase 3 (later): Android build with touch controls.
 
-This repository currently holds the OpenSpec plan and references. The Unity project and
-game code are created by the implementation tasks in `openspec/changes/`.
+The Unity project and game code are implemented under `Assets/WaveRace86/` on the
+`feature/wr86-g*` branches tracked by `openspec/changes/build-wave-race-86`.
 
 ## Workflow and tooling
 
@@ -30,13 +30,47 @@ game code are created by the implementation tasks in `openspec/changes/`.
 ## Prerequisites (Linux / AppImage phase)
 
 - Unity **6000.3.31f1** (URP) plus the `unity` CLI; Unity Personal license active.
-- `appimagetool` for packaging (not installed yet — `tools/build-appimage.sh`
-  checks `PATH` and `/tmp/opencode/appimagetool` and prints the install command):
+- `appimagetool` for packaging — `tools/build-appimage.sh` checks `PATH` and
+  `/tmp/opencode/appimagetool` and prints the install command if neither exists:
 
 ```bash
 curl -L -o /tmp/opencode/appimagetool \
   https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage
 chmod +x /tmp/opencode/appimagetool
+```
+
+## Build and packaging (Linux / AppImage)
+
+All commands run from the repository root. If `unity license status` reports no
+active license (OpenChamber Flatpak redirects XDG dirs), prefix every `unity`
+command with the XDG env vars from `AGENTS.md`.
+
+Headless self-test (race rules, courses, scoring, persistence — 0 failures required):
+
+```bash
+unity run . --timeout 600 -- -nographics -executeMethod WaveRace86SelfTest.Run
+```
+
+Linux player build (`StandaloneLinux64` → `Builds/WaveRace86/WaveRace86.x86_64`
+plus its `_Data` folder):
+
+```bash
+unity build . --target StandaloneLinux64 -o Builds/WaveRace86/WaveRace86.x86_64 --timeout 1800
+```
+
+AppImage packaging (needs the Linux build above and `appimagetool`, see
+Prerequisites) → `Builds/WaveRace86-x86_64.AppImage`:
+
+```bash
+tools/build-appimage.sh
+```
+
+AppImage smoke test (headless launch with timeout; checks the title-screen
+readiness marker and a clean log; skipped with an explicit warning when the
+AppImage is missing):
+
+```bash
+tools/smoke-test-appimage.sh   # evidence log: /tmp/opencode/wr86-appimage-smoke.log
 ```
 
 ## Getting started

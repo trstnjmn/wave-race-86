@@ -1255,3 +1255,30 @@ itself instead of asking the user. Format per entry:
   test"; design.md Decision §9 and Risks; README.md "Prerequisites";
   Assets/WaveRace86/Scripts/UI/MenuController.cs.
 - **Task:** 7.2
+
+## 2026-12-27 12:50 — What "the README commands run as written" means for task 7.3
+- **Decision:** Every command listed in the new README "Build and packaging"
+  section is executed verbatim from the repo root during this task and its
+  exit code recorded: the headless self-test (`unity run . --timeout 600 --
+  -nographics -executeMethod WaveRace86SelfTest.Run`, also part of the task's
+  verification sweep), the Linux build (`unity build . --target
+  StandaloneLinux64 -o Builds/WaveRace86/WaveRace86.x86_64 --timeout 1800`,
+  per task 7.1), `tools/build-appimage.sh` and
+  `tools/smoke-test-appimage.sh` (per task 7.2). The build/AppImage/smoke
+  commands re-run the already-verified pipeline end to end rather than only
+  checking file existence.
+- **Source:** `openspec/changes/build-wave-race-86/tasks.md` task 7.3;
+  specs/build-and-release/spec.md scenarios "Build Linux player", "Package
+  AppImage", "AppImage smoke test".
+- **Task:** 7.3
+
+## 2026-12-27 12:50 — README unity commands without the XDG env prefix
+- **Decision:** README shows plain `unity ...` commands (as in its existing
+  "Getting started" section); the XDG prefix from AGENTS.md is only required
+  when `unity license status` reports no active license, and it shows Unity
+  Personal both with and without the prefix in this environment. Session
+  commands still use the prefix per the run rules. The README notes the prefix
+  fallback so other checkouts behave the same.
+- **Source:** AGENTS.md "Unity CLI runbook"; `unity license status` output
+  (Unity Personal, assigned, with and without prefix).
+- **Task:** 7.3
