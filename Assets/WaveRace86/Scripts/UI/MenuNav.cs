@@ -54,6 +54,15 @@ public class MenuNav : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// When false, vertical-only input does not move focus — used on screens
+    /// where up/down adjusts a value instead of stepping the list (task 6.7:
+    /// Watercraft Select CUSTOM tuning gauges; horizontal focus still moves).
+    /// Default true keeps the game-shell spec's D-pad navigation everywhere
+    /// else (design/assumptions-log.md task 6.7).
+    /// </summary>
+    public bool VerticalMovesFocus { get; set; } = true;
+
     private IInputSource m_source;
     private int m_itemCount;
     private Vector2 m_lastDirection;
@@ -124,6 +133,10 @@ public class MenuNav : MonoBehaviour
         if (m_itemCount == 0)
         {
             return;
+        }
+        if (!VerticalMovesFocus && direction.x == 0f)
+        {
+            return; // vertical-only input belongs to the screen, not the list
         }
 
         // Dominant axis decides: horizontal lists step by dx, vertical lists by

@@ -130,10 +130,17 @@ public static class SceneBuilder
         CreateCamera("MainCamera", new Vector3(0f, 2.5f, -9f), Vector3.zero);
         CreateWater("Water", waveSettings, waterMaterial);
 
-        // Decorative hull for the menu backdrop (the live 3D menu scene with
-        // rider preview is task 6.7; design.md Decision 10).
+        // Decorative hull for the menu backdrop plus the two course buoys
+        // (task 6.7: menu-style.md backdrop dressing — red right, yellow
+        // left; the live 3D menu is out of scope, the styled screens carry
+        // the 2D rider preview instead).
         GameObject hull = CreateMeshObject("JetskiDecor", "Hull_WhiteRed", hullMaterial);
         hull.transform.position = new Vector3(-4f, 0.6f, 2f);
+
+        GameObject buoyRed = CreateMeshObject("Buoy_RedR", "Buoy_RedR", hullMaterial);
+        buoyRed.transform.position = new Vector3(2.5f, 0.3f, 3f);
+        GameObject buoyYellow = CreateMeshObject("Buoy_YellowL", "Buoy_YellowL", hullMaterial);
+        buoyYellow.transform.position = new Vector3(-7f, 0.3f, 4f);
 
         Canvas canvas = CreateCanvas("MenuCanvas");
         GameObject controllerGo = new GameObject("MenuController");
@@ -142,6 +149,7 @@ public static class SceneBuilder
         controller.Role = MenuRole.MainMenu;
         controller.InputAsset = inputAsset;
         controllerGo.AddComponent<MenuNav>();
+        WireMenuAssets(controller); // task 6.7: theme/prefabs/sprites
 
         CreateAudioManager(); // task 6.3: title/menu BGM continues into the menu
 
@@ -204,6 +212,7 @@ public static class SceneBuilder
         controller.Role = MenuRole.RacePause;
         controller.InputAsset = inputAsset;
         controllerGo.AddComponent<MenuNav>();
+        WireMenuAssets(controller); // task 6.7: ranking prefab + sprites (RacePause)
 
         CreateAudioManager(); // task 6.3: race BGM + engine loop + SFX
         CreateMusicZones(jetski); // task 6.3: distance zones; course zones ride 6.7
@@ -242,13 +251,14 @@ public static class SceneBuilder
         light.intensity = 1.1f;
     }
 
-    private static void CreateCamera(string name, Vector3 position, Vector3 eulerAngles)
+    private static GameObject CreateCamera(string name, Vector3 position, Vector3 eulerAngles)
     {
         GameObject go = new GameObject(name);
         go.transform.position = position;
         go.transform.rotation = Quaternion.Euler(eulerAngles);
         go.AddComponent<Camera>();
         go.AddComponent<AudioListener>(); // scene standard; AudioManager + zones wired by task 6.3
+        return go;
     }
 
     private static GameObject CreateWater(string name, WaveSettings settings, Material material)
@@ -305,6 +315,60 @@ public static class SceneBuilder
         serialized.FindProperty("m_player").objectReferenceValue =
             playerJetski != null ? playerJetski.transform : null;
         serialized.ApplyModifiedPropertiesWithoutUndo();
+    }
+
+    /// <summary>
+    /// Task 6.7: assigns the menu visual assets (MenuTheme, the five UI
+    /// prefabs from task 6.6, the generated sprites) to a MenuController.
+    /// Everything is optional at runtime — each screen has a code fallback —
+    /// but a missing asset here is a build error, because the styled screens
+    /// are the shipped look (specs/menu-visual-design).
+    /// </summary>
+    private static void WireMenuAssets(MenuController controller)
+    {
+        controller.Theme = AssetDatabase.LoadAssetAtPath<MenuTheme>(
+            "Assets/WaveRace86/Art/UI/MenuTheme.asset");
+        controller.MenuEntryPrefab = LoadPrefab("MenuEntry");
+        controller.TitleBarPrefab = LoadPrefab("TitleBar");
+        controller.TuningSliderPrefab = LoadPrefab("TuningSlider");
+        controller.ThumbnailTilePrefab = LoadPrefab("ThumbnailTile");
+        controller.RankingRowPrefab = LoadPrefab("RankingRow");
+        controller.BackdropSprite = LoadSprite("Backdrop_Mottle");
+        controller.PreviewPlateSprite = LoadSprite("Plate_Preview");
+        controller.PlateRankingSprite = LoadSprite("Plate_Ranking");
+        controller.SeparatorSprite = LoadSprite("Separator_Line");
+        controller.SliderTrackSprite = LoadSprite("Slider_Track");
+        controller.SliderMarkerSprite = LoadSprite("Slider_Marker");
+
+        foreach (UnityEngine.Object missing in new UnityEngine.Object[]
+        {
+            controller.Theme, controller.MenuEntryPrefab, controller.TitleBarPrefab,
+            controller.TuningSliderPrefab, controller.ThumbnailTilePrefab,
+            controller.RankingRowPrefab, controller.BackdropSprite,
+            controller.PreviewPlateSprite, controller.PlateRankingSprite,
+            controller.SeparatorSprite, controller.SliderTrackSprite,
+            controller.SliderMarkerSprite,
+        })
+        {
+            if (missing == null)
+            {
+                throw new InvalidOperationException(
+                    "Missing menu visual asset (run MenuSpriteFactory.Build, task 6.6).");
+            }
+        }
+    }
+
+    private const string UiFolder = "Assets/WaveRace86/UI";
+    private const string SpriteFolder = "Assets/WaveRace86/Art/UI/Sprites";
+
+    private static GameObject LoadPrefab(string name)
+    {
+        return AssetDatabase.LoadAssetAtPath<GameObject>($"{UiFolder}/{name}.prefab");
+    }
+
+    private static Sprite LoadSprite(string name)
+    {
+        return AssetDatabase.LoadAssetAtPath<Sprite>($"{SpriteFolder}/{name}.asset");
     }
 
     private static GameObject CreateMeshObject(string name, string meshName, Material material)

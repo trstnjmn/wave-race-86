@@ -719,3 +719,31 @@ Rules:
   thumbnail, name and POINTS value so the ranking screen can show the
   "POINTS NEEDED TO ADVANCE" bottom line. No spec conflict — the palette and
   slider colors are already fixed by design/menu-style.md.
+
+## 6.7 — Styled menu screens (main menu, watercraft select, circuit ranking)
+- **Queries:**
+  1. "Wave Race 64 manual watercraft select NORMAL CUSTOM tuning handling engine grip sliders championship points advance"
+  2. "Wave Race 64 circuit ranking screen rider points needed to advance difficulty manual"
+- **Sources:**
+  - https://www.nintendo.com/eu/media/downloads/games_8/emanuals/nintendo_8/Manual_Nintendo64_WaveRace64_EN.pdf ("Watercraft Select": choose from the four available with the Control Stick, confirm with A; "Watercraft Setting" NORMAL = standard settings, CUSTOM = make your own adjustments; HANDLING Light↔Heavy, ENGINE Dash↔Top End, GRIP Loose↔Tight)
+  - https://giantbomb.com/wiki/Games/Wave_Race_64 (three tuning sliders — Handling, Engine, Grip; championship places award 7/4/2/1/0 points and a minimum total is required between races to avoid game over)
+  - https://ia801909.us.archive.org/12/items/Wave_Race_64_1996_Nintendo_AS/Wave_Race_64_1996_Nintendo_AS.pdf (US manual: Watercraft Settings panel with NORMAL/CUSTOM buttons and the three gauge rows; "CIRCUIT RANKING" screen with RANK / RIDER / POINTS columns and the per-difficulty "points needed to advance" condition checked after each race)
+- **Findings:**
+  1. Watercraft Select = one row of four craft thumbnails + a WATERCRAFT SETTINGS panel;
+     NORMAL keeps the standard (neutral) setup, CUSTOM opens the three gauges. The
+     gauges are horizontal bars with a marker; the manual's scales are 12-position,
+     our TuningPreset stores them as continuous 0..1 axes (marker x −160..160 maps
+     linearly, logged in assumptions-log 6.7).
+  2. Adjusting a gauge while NORMAL is selected switches the panel to CUSTOM
+     ("push the Control Stick so that the CUSTOM button flashes, then press A").
+  3. The Circuit Ranking screen lists RANK / RIDER / POINTS for the four racers and
+     shows the points needed to advance, which differs per difficulty; finishing
+     positions award 7/4/2/1/0 points and a short total ends the circuit.
+- **Applied:** WatercraftSelectScreen builds the four ThumbnailTile row, the
+  NORMAL/CUSTOM tab row (LB/RB), the three TuningSlider rows with LIGHT↔HEAVY /
+  DASH↔TOP END / LOOSE↔TIGHT tags and the cyan rider-preview panel; editing a
+  slider under NORMAL flips the panel to CUSTOM. CircuitRankingScreen shows four
+  RankingRow instances from ChampionshipCircuit.Standings() with the 1st-place rank
+  in the lime accent and the bottom "POINTS NEEDED TO ADVANCE n" line from
+  Scoring.PointsRequired. Rider names stay the game's own four (Kai/Mira/Rex/Sunny)
+  per the spec's "Original derivation" requirement. No spec conflict.

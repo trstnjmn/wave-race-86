@@ -1093,3 +1093,43 @@ itself instead of asking the user. Format per entry:
   lines, and `m_Border` values (e.g. Plate_Green {6,6,6,6}) stored in the
   sprite assets.
 - **Task:** 6.6
+
+## 2026-12-27 — Task 6.7: styled menu screens
+
+- **Question/finding:** tasks.md 6.7 asks for the main menu, Watercraft Select and
+  Circuit Ranking screens per specs/menu-visual-design/spec.md and
+  design/menu-style.md, but several details are not fixed by the docs. Resolved:
+  1. **Rider names** stay the game's own four (Kai/Mira/Rex/Sunny from
+     RiderDefinition.DefaultRoster). The spec's "Original derivation" requirement
+     forbids Wave Race 64 character names, and menu-style.md Screen 2 already says
+     "our own 4 rider names".
+  2. **Marker mapping:** the TuningSlider prefab comment fixes the marker travel at
+     x −160..160; the three TuningPreset axes (0..1) map linearly onto it
+     (x = Lerp(−160, 160, axis)). The WR64 manual's 12 discrete positions are not
+     reproduced — TuningPreset (task 3.4) is continuous and the spec only requires
+     "a yellow marker at the current value".
+  3. **NORMAL tab:** sliders stay visible but locked at the neutral 0.5 marker and
+     dimmed (CanvasGroup alpha 0.45); switching to CUSTOM unlocks them starting
+     from neutral. Switching back to NORMAL resets the axes to neutral ("Normal
+     Settings of the bikes are standard", manual). Editing a slider while NORMAL is
+     active flips the panel to CUSTOM first (manual: the CUSTOM button flashes).
+  4. **Circuit Ranking timing:** shown in the Race scene after a Championship race
+     ends (RaceManager.RaceEnded), using a scene-local ChampionshipCircuit that
+     submits RaceManager.FinishOrder — the standings and the round-1+ threshold are
+     then real data. Multi-round circuit progression across scene loads is out of
+     6.7 scope (no runtime circuit instance exists yet); returning to the menu
+     abandons it, matching the scene-flow spec. Time Trials/Stunt/2P keep their own
+     result flows (game-modes spec).
+  5. **1st-place tint:** menu-style.md puts the "1st-place rank" under the lime
+     accent and the palette has no separate green token, so the rank text uses
+     MenuTheme.AccentLime (consistent with the 6.6 fix-2 derivation of the selected
+     tile border).
+  6. **Rider preview panel** is 2D: the cyan Plate_Preview gradient, the rider name
+     in white at the bottom and a white spray strip — there is no render-texture
+     pipeline for a 3D rider-on-craft render and design.md Decision 10 keeps the
+     menus plain uGUI. The live 3D background requirement (Screen 1) is met by the
+     Menu scene's water/jetski/buoys rendered behind the overlay canvas.
+- **Sources:** tasks.md 6.7; specs/menu-visual-design/spec.md; design/menu-style.md;
+  design.md §10; research-log 6.7 (manual Watercraft Select/CIRCUIT RANKING,
+  Giant Bomb slider + points); assumptions-log 6.6 (bold font, tile border tint).
+- **Task:** 6.7

@@ -27,7 +27,8 @@ using WaveRace86;
 //                            Start-button pause menu.
 // Navigation focus lives in MenuNav (selection index, edge-triggered repeats);
 // button presses are edge-detected here so a held A never skips wizard steps.
-// LB/RB are wired but inert until 6.7 adds the NORMAL/CUSTOM tabbed screen.
+// LB/RB switch the NORMAL/CUSTOM tuning tabs on the styled Watercraft Select
+// screen (task 6.7; game-shell spec "Switch tabs").
 
 /// <summary>Which screen family a <see cref="MenuController"/> instance drives.</summary>
 public enum MenuRole
@@ -73,6 +74,14 @@ public static class RaceSelection
 
     /// <summary>Selected course slug id (see <see cref="CourseLibrary"/>).</summary>
     public static string CourseId = "coral-bay";
+
+    /// <summary>
+    /// Tuning confirmed on Watercraft Select (task 6.7): the NORMAL preset or
+    /// the player's CUSTOM axes; applied to the jetski by the Race scene's
+    /// MenuController (JetskiController.ApplyTuning) and persisted per
+    /// watercraft through TuningStore when a save service exists.
+    /// </summary>
+    public static TuningPreset Tuning = TuningPreset.Normal;
 }
 
 /// <summary>
@@ -96,6 +105,46 @@ public class MenuController : MonoBehaviour
     [Tooltip("WaveRace86Input action map asset (Settings/); assigned by SceneBuilder.")]
     public InputActionAsset InputAsset;
 
+    // --- Task 6.7 menu assets (all optional; SceneBuilder wires them from the
+    // 6.6 MenuSpriteFactory output — Assets/WaveRace86/UI/ prefabs and
+    // Art/UI/Sprites/ sprites). Every screen element has a code fallback, so
+    // the menus still build (plain text/tiles) when a reference is missing.
+    [Tooltip("Palette ScriptableObject (Art/UI/MenuTheme.asset).")]
+    public MenuTheme Theme;
+
+    [Tooltip("Green entry bar prefab (UI/MenuEntry.prefab) — main menu stack.")]
+    public GameObject MenuEntryPrefab;
+
+    [Tooltip("Green title plate prefab (UI/TitleBar.prefab).")]
+    public GameObject TitleBarPrefab;
+
+    [Tooltip("Tuning gauge row prefab (UI/TuningSlider.prefab).")]
+    public GameObject TuningSliderPrefab;
+
+    [Tooltip("Watercraft thumbnail prefab (UI/ThumbnailTile.prefab).")]
+    public GameObject ThumbnailTilePrefab;
+
+    [Tooltip("Circuit ranking row prefab (UI/RankingRow.prefab).")]
+    public GameObject RankingRowPrefab;
+
+    [Tooltip("Mottled purple submenu backdrop (Art/UI/Sprites/Backdrop_Mottle).")]
+    public Sprite BackdropSprite;
+
+    [Tooltip("Cyan rider-preview plate (Art/UI/Sprites/Plate_Preview).")]
+    public Sprite PreviewPlateSprite;
+
+    [Tooltip("Teal ranking plate (Art/UI/Sprites/Plate_Ranking).")]
+    public Sprite PlateRankingSprite;
+
+    [Tooltip("Dark-teal row separator (Art/UI/Sprites/Separator_Line).")]
+    public Sprite SeparatorSprite;
+
+    [Tooltip("Slider gradient bar (Art/UI/Sprites/Slider_Track).")]
+    public Sprite SliderTrackSprite;
+
+    [Tooltip("Yellow slider marker (Art/UI/Sprites/Slider_Marker).")]
+    public Sprite SliderMarkerSprite;
+
     private MenuNav m_nav;
     private InputSystemSource m_source;
     private RectTransform m_screenRoot; // rebuilt on every screen change
@@ -111,6 +160,18 @@ public class MenuController : MonoBehaviour
     private int m_savedDifficultyIndex;
     private int m_savedWatercraftIndex;
     private IReadOnlyList<string> m_courseIds = System.Array.Empty<string>();
+
+    // Task 6.7: styled screens built on demand under m_screenRoot. The
+    // watercraft screen lives while the wizard is on MenuScreen.Watercraft;
+    // the ranking screen appears once after a Championship race ends
+    // (RaceManager.RaceEnded) and swallows Submit back to the menu.
+    private WatercraftSelectScreen m_watercraftScreen;
+    private CircuitRankingScreen m_rankingScreen;
+    private ChampionshipCircuit m_championshipCircuit;
+    private bool m_rankingShown;
+
+    /// <summary>Gauge sweep rate under CUSTOM (full 0..1 travel ≈ 1.25 s).</summary>
+    private const float TuningAdjustRatePerSecond = 0.8f;
 
     // RacePause-role state.
     private RaceManager m_raceManager;
@@ -130,6 +191,8 @@ public class MenuController : MonoBehaviour
     private bool m_prevSubmit;
     private bool m_prevCancel;
     private bool m_prevPause;
+    private bool m_prevNextTab; // task 6.7: NORMAL/CUSTOM tab switching
+    private bool m_prevPrevTab;
 
     private static Font s_font;
 
@@ -190,6 +253,28 @@ public class MenuController : MonoBehaviour
         {
             SetupRaceFromSelection();
 
+            // Task 6.7: a Championship race carries a real circuit — when it
+            // ends, its finish order is submitted and the Circuit Ranking
+            // screen shows the standings + advancement threshold (spec
+            // "Show rankings"). Scene-local only; returning to the menu
+            // abandons it (assumptions-log 6.7 fix 4).
+            if (RaceSelection.Mode == GameMode.Championship && m_raceManager != null)
+            {
+                OptionsStore options = null;
+                try
+                {
+                    options = new OptionsStore(GameSave.Instance);
+                }
+                catch (System.Exception e)
+                {
+                    Debug.LogWarning("MenuController: no save service (" + e.Message +
+                        "); circuit unlocks disabled.");
+                }
+                m_championshipCircuit = new ChampionshipCircuit(
+                    RaceSelection.Difficulty, RaceSelection.RiderId, options);
+                m_raceManager.RaceEnded += OnChampionshipRaceEnded;
+            }
+
             if (m_timeTrialMode)
             {
                 // 5-choice pause menu + clock/record driver (task 6.4).
@@ -226,11 +311,11 @@ public class MenuController : MonoBehaviour
         bool submit = Pressed(m_source.Submit, ref m_prevSubmit);
         bool cancel = Pressed(m_source.Cancel, ref m_prevCancel);
         bool pause = Pressed(m_source.Pause, ref m_prevPause);
-        // LB/RB tab events are consumed here but inert until task 6.7 adds the
-        // first tabbed screen (NORMAL/CUSTOM watercraft tuning); MenuNav still
-        // raises them so the wiring is testable headlessly.
-        Pressed(m_source.NextTab, ref m_prevTabUnused);
-        Pressed(m_source.PrevTab, ref m_prevPrevTabUnused);
+        // Task 6.7: LB/RB switch tabs on the tabbed Watercraft Select screen
+        // (game-shell spec "Switch tabs"); MenuNav still raises its own tab
+        // events so the wiring stays testable headlessly.
+        bool nextTab = Pressed(m_source.NextTab, ref m_prevNextTab);
+        bool prevTab = Pressed(m_source.PrevTab, ref m_prevPrevTab);
 
         switch (Role)
         {
@@ -250,6 +335,27 @@ public class MenuController : MonoBehaviour
                 {
                     break;
                 }
+                if (m_screen == MenuScreen.Watercraft && m_watercraftScreen != null)
+                {
+                    // Task 6.7: LB/RB switch the NORMAL/CUSTOM tuning tabs;
+                    // the new tab's first selectable entry takes focus
+                    // (game-shell spec "Switch tabs").
+                    if (nextTab || prevTab)
+                    {
+                        SetTuningTab(!m_watercraftScreen.IsCustom);
+                    }
+                    // CUSTOM: up/down sweeps the focused gauge row (the
+                    // horizontal axis stays with tile/slider focus in MenuNav).
+                    if (m_watercraftScreen.IsCustom)
+                    {
+                        float vy = m_source.Navigate.y;
+                        if (Mathf.Abs(vy) > 0.01f)
+                        {
+                            m_watercraftScreen.AdjustFocusedSlider(
+                                vy * TuningAdjustRatePerSecond * Time.deltaTime);
+                        }
+                    }
+                }
                 if (submit)
                 {
                     OnMenuSubmit();
@@ -261,6 +367,17 @@ public class MenuController : MonoBehaviour
                 break;
 
             case MenuRole.RacePause:
+                if (m_rankingShown)
+                {
+                    // The circuit ranking covers the frozen race; A returns to
+                    // the menu (multi-round circuit progression across scene
+                    // loads is out of 6.7 scope — assumptions-log 6.7 fix 4).
+                    if (submit)
+                    {
+                        GameFlow.LoadMenu();
+                    }
+                    break;
+                }
                 if (m_timeTrialMode)
                 {
                     break; // TimeTrialPauseMenu owns Start while a trial runs
@@ -276,9 +393,6 @@ public class MenuController : MonoBehaviour
                 break;
         }
     }
-
-    private bool m_prevTabUnused;
-    private bool m_prevPrevTabUnused;
 
     // --- MainMenu role: Title → Main Menu → Mode Setup → Race ----------------
 
@@ -310,9 +424,21 @@ public class MenuController : MonoBehaviour
                 break;
 
             case MenuScreen.Watercraft:
-                RiderDefinition rider = Riders()[m_nav.SelectedIndex];
+                // Task 6.7: the highlighted tile is the screen's own selection
+                // (under CUSTOM the nav index is a gauge row, not a tile).
+                int tile = m_watercraftScreen != null
+                    ? m_watercraftScreen.SelectedTile
+                    : m_nav.SelectedIndex;
+                RiderDefinition rider = Riders()[Mathf.Clamp(tile, 0, Riders().Count - 1)];
                 RaceSelection.RiderId = rider != null ? rider.RiderId : 1;
-                m_savedWatercraftIndex = m_nav.SelectedIndex;
+                m_savedWatercraftIndex = Mathf.Clamp(tile, 0, Riders().Count - 1);
+                // The confirmed tuning travels to the Race scene
+                // (SetupRaceFromSelection → JetskiController.ApplyTuning) and
+                // is persisted per watercraft for the next visit.
+                RaceSelection.Tuning = m_watercraftScreen != null
+                    ? m_watercraftScreen.Preset
+                    : TuningPreset.Normal;
+                new TuningStore(GameSave.Instance).Save(RaceSelection.RiderId, RaceSelection.Tuning);
                 m_courseIds = CourseIdsFor(m_mode, m_difficulty);
                 ShowScreen(MenuScreen.Course);
                 break;
@@ -480,6 +606,10 @@ public class MenuController : MonoBehaviour
             Destroy(m_screenRoot.gameObject);
         }
         m_entryTexts.Clear();
+        // Task 6.7: the styled screens are children of the root above; drop
+        // the references so OnSelectionChanged cannot touch destroyed objects.
+        m_watercraftScreen = null;
+        m_nav.VerticalMovesFocus = true;
         m_nav.ItemCount = 0;
 
         Canvas canvas = GetComponentInParent<Canvas>();
@@ -540,16 +670,7 @@ public class MenuController : MonoBehaviour
                 break;
 
             case MenuScreen.Watercraft:
-                CreateText("TitleBar", "WATERCRAFT SELECT", 40, TextWhite,
-                    new Vector2(0.5f, 0.92f), TextAnchor.MiddleCenter);
-                CreateText("Hints", "(A) ENTER    (B) GO BACK", 22, DimWhite,
-                    new Vector2(0.5f, 0.06f), TextAnchor.MiddleCenter);
-                List<string> riderLabels = new List<string>();
-                foreach (RiderDefinition rider in Riders())
-                {
-                    riderLabels.Add(rider.DisplayName.ToUpperInvariant());
-                }
-                AddEntries(riderLabels, 0.66f, 0.12f, 38);
+                BuildWatercraftScreen();
                 break;
 
             case MenuScreen.Course:
@@ -569,6 +690,60 @@ public class MenuController : MonoBehaviour
                 AddEntries(courseLabels, 0.78f, 0.085f, 30);
                 break;
         }
+    }
+
+    /// <summary>
+    /// Task 6.7: builds the styled Watercraft Select screen (4 thumbnails +
+    /// NORMAL/CUSTOM tuning tabs + rider preview, specs/menu-visual-design)
+    /// under the wizard's screen root and registers its focusables with
+    /// MenuNav: the four tiles on NORMAL, the three gauges on CUSTOM. The
+    /// watercraft's saved tuning (TuningStore, task 3.4) seeds the gauges so
+    /// CUSTOM reopens where the player left it.
+    /// </summary>
+    private void BuildWatercraftScreen()
+    {
+        int tile = Mathf.Clamp(m_savedWatercraftIndex, 0, Riders().Count - 1);
+        m_watercraftScreen = new WatercraftSelectScreen(m_screenRoot, Riders(), tile);
+        m_watercraftScreen.Theme = Theme;
+        m_watercraftScreen.TitleBarPrefab = TitleBarPrefab;
+        m_watercraftScreen.TuningSliderPrefab = TuningSliderPrefab;
+        m_watercraftScreen.ThumbnailTilePrefab = ThumbnailTilePrefab;
+        m_watercraftScreen.BackdropSprite = BackdropSprite;
+        m_watercraftScreen.PreviewPlateSprite = PreviewPlateSprite;
+        m_watercraftScreen.SliderTrackSprite = SliderTrackSprite;
+        m_watercraftScreen.SliderMarkerSprite = SliderMarkerSprite;
+        m_watercraftScreen.Build();
+
+        // Seed the gauges from the watercraft's saved tuning (NORMAL preset
+        // when nothing is stored — TuningStore.Load).
+        int riderId = Riders()[tile] != null ? Riders()[tile].RiderId : tile + 1;
+        m_watercraftScreen.SetPreset(new TuningStore(GameSave.Instance).Load(riderId));
+
+        // Focusables depend on the tab: tiles (NORMAL) or gauges (CUSTOM).
+        // Both are horizontal rows, so vertical input never steps the list —
+        // on CUSTOM it sweeps the focused gauge instead (Update).
+        m_nav.VerticalMovesFocus = false;
+        m_nav.ItemCount = m_watercraftScreen.IsCustom
+            ? WatercraftSelectScreen.SliderCount
+            : Riders().Count;
+    }
+
+    /// <summary>
+    /// Task 6.7 / game-shell spec "Switch tabs": flips the NORMAL/CUSTOM tab,
+    /// re-registers the new tab's focusables and moves focus to its first
+    /// selectable entry (tile 0 / gauge 0).
+    /// </summary>
+    private void SetTuningTab(bool custom)
+    {
+        if (m_watercraftScreen == null)
+        {
+            return;
+        }
+        m_watercraftScreen.SetTab(custom);
+        m_nav.ItemCount = custom
+            ? WatercraftSelectScreen.SliderCount
+            : Riders().Count;
+        m_nav.SetSelectedIndex(0); // first selectable entry of the new tab
     }
 
     private static string[] ModeEntryLabels()
@@ -599,6 +774,22 @@ public class MenuController : MonoBehaviour
 
     private void OnSelectionChanged(int index)
     {
+        // Task 6.7: on the styled Watercraft Select screen the nav index is
+        // the focused tile (NORMAL) or gauge row (CUSTOM); mirror it so the
+        // green frame / 1P marker / gauge highlight follow the focus.
+        if (m_watercraftScreen != null && m_screen == MenuScreen.Watercraft)
+        {
+            if (m_watercraftScreen.IsCustom)
+            {
+                m_watercraftScreen.SetSliderFocus(index);
+            }
+            else
+            {
+                m_watercraftScreen.SetSelectedTile(index);
+            }
+            return;
+        }
+
         for (int i = 0; i < m_entryTexts.Count; i++)
         {
             if (m_entryTexts[i] != null)
@@ -626,6 +817,9 @@ public class MenuController : MonoBehaviour
             {
                 m_jetski.ApplyRider(rider);
             }
+            // Task 6.7: the tuning confirmed on Watercraft Select (NORMAL or
+            // the player's CUSTOM axes) drives the craft's handling.
+            m_jetski.ApplyTuning(RaceSelection.Tuning);
         }
 
         if (m_raceManager != null)
@@ -794,6 +988,60 @@ public class MenuController : MonoBehaviour
             {
                 break;
             }
+        }
+    }
+
+    /// <summary>
+    /// Task 6.7: a Championship race ended — submit the finish order to the
+    /// circuit and show the Circuit Ranking screen over the frozen race.
+    /// One-shot: the ranking stays until A returns to the menu.
+    /// </summary>
+    private void OnChampionshipRaceEnded(RacePhase phase, int position)
+    {
+        if (m_rankingShown || m_championshipCircuit == null || m_raceManager == null)
+        {
+            return;
+        }
+        m_championshipCircuit.SubmitRaceResult(m_raceManager.FinishOrder);
+        ShowCircuitRanking();
+    }
+
+    /// <summary>
+    /// Builds the styled Circuit Ranking screen (teal plate, four standings
+    /// rows, POINTS NEEDED TO ADVANCE line) under the race canvas and freezes
+    /// the finished race behind it (spec scenario "Show rankings").
+    /// </summary>
+    private void ShowCircuitRanking()
+    {
+        Canvas canvas = GetComponentInParent<Canvas>();
+        RectTransform canvasRect = canvas != null ? canvas.GetComponent<RectTransform>() : null;
+        if (canvasRect == null)
+        {
+            Debug.LogError("MenuController: no Canvas in parents; circuit ranking not built.");
+            return;
+        }
+
+        m_rankingScreen = new CircuitRankingScreen(canvasRect, m_championshipCircuit);
+        m_rankingScreen.Theme = Theme;
+        m_rankingScreen.RankingRowPrefab = RankingRowPrefab;
+        m_rankingScreen.PlateRankingSprite = PlateRankingSprite;
+        m_rankingScreen.BackdropSprite = BackdropSprite;
+        m_rankingScreen.SeparatorSprite = SeparatorSprite;
+        m_rankingScreen.Build();
+
+        m_rankingShown = true;
+        m_nav.ItemCount = 0; // the ranking swallows navigation; A returns (Update)
+        if (m_raceManager != null)
+        {
+            m_raceManager.enabled = false;
+        }
+        if (m_jetski != null)
+        {
+            m_jetski.enabled = false;
+        }
+        if (m_courseOut != null)
+        {
+            m_courseOut.enabled = false;
         }
     }
 

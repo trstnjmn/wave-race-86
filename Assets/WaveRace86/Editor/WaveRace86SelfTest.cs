@@ -127,6 +127,14 @@ public static class WaveRace86SelfTest
         // adapters forwarding synthetic events.
         CheckStuntSystem();
 
+        // Task 6.7: styled menu screens (specs/menu-visual-design) — the
+        // Watercraft Select screen (4 tiles, NORMAL/CUSTOM tabs with the
+        // lock/reset gauge contract, marker travel, rider preview), the
+        // Circuit Ranking screen (4 standings rows + the real advancement
+        // threshold) and the tabbed-screen navigation rule (vertical input
+        // never steps the focus list; the new tab's first entry takes focus).
+        CheckMenuVisualScreens();
+
         if (s_failures > 0)
         {
             throw new Exception(
@@ -3705,6 +3713,303 @@ public static class WaveRace86SelfTest
         {
             UnityEngine.Object.DestroyImmediate(loose);
         }
+    }
+
+    /// <summary>
+    /// Task 6.7: the styled Watercraft Select and Circuit Ranking screens
+    /// (openspec/changes/build-wave-race-86/specs/menu-visual-design/spec.md),
+    /// built headlessly from the task 6.6 prefabs/sprites. The NORMAL/CUSTOM
+    /// contract follows design/assumptions-log.md task 6.7: NORMAL keeps the
+    /// gauges visible but locked at the neutral marker and dimmed; switching
+    /// back to NORMAL resets the axes. Marker travel maps the three tuning
+    /// axes (0..1) linearly onto the prefab's −160..160 slider track.
+    /// </summary>
+    private static void CheckMenuVisualScreens()
+    {
+        // --- the 6.6 factory output SceneBuilder wires onto MenuController ---
+        MenuTheme theme = AssetDatabase.LoadAssetAtPath<MenuTheme>(
+            "Assets/WaveRace86/Art/UI/MenuTheme.asset");
+        GameObject titleBarPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(
+            "Assets/WaveRace86/UI/TitleBar.prefab");
+        GameObject sliderPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(
+            "Assets/WaveRace86/UI/TuningSlider.prefab");
+        GameObject tilePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(
+            "Assets/WaveRace86/UI/ThumbnailTile.prefab");
+        GameObject rowPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(
+            "Assets/WaveRace86/UI/RankingRow.prefab");
+        Sprite backdropSprite = LoadMenuSprite("Backdrop_Mottle");
+        Sprite previewSprite = LoadMenuSprite("Plate_Preview");
+        Sprite rankingSprite = LoadMenuSprite("Plate_Ranking");
+        Sprite separatorSprite = LoadMenuSprite("Separator_Line");
+        Sprite trackSprite = LoadMenuSprite("Slider_Track");
+        Sprite markerSprite = LoadMenuSprite("Slider_Marker");
+
+        Check("Menu visual assets exist (task 6.6 MenuSpriteFactory output)",
+            theme != null && titleBarPrefab != null && sliderPrefab != null
+            && tilePrefab != null && rowPrefab != null && backdropSprite != null
+            && previewSprite != null && rankingSprite != null
+            && separatorSprite != null && trackSprite != null && markerSprite != null);
+        if (theme == null || titleBarPrefab == null || sliderPrefab == null
+            || tilePrefab == null || rowPrefab == null)
+        {
+            return; // the remaining checks are meaningless without the 6.6 assets
+        }
+
+        // --- Watercraft Select: structure, tabs, gauges, preview ------------
+        GameObject watercraftGo = new GameObject("WatercraftScreenSelfTest");
+        try
+        {
+            RectTransform host = watercraftGo.AddComponent<RectTransform>();
+            WatercraftSelectScreen screen = new WatercraftSelectScreen(
+                host, RiderDefinition.DefaultRoster, 0);
+            screen.Theme = theme;
+            screen.TitleBarPrefab = titleBarPrefab;
+            screen.TuningSliderPrefab = sliderPrefab;
+            screen.ThumbnailTilePrefab = tilePrefab;
+            screen.BackdropSprite = backdropSprite;
+            screen.PreviewPlateSprite = previewSprite;
+            screen.SliderTrackSprite = trackSprite;
+            screen.SliderMarkerSprite = markerSprite;
+            screen.Build();
+
+            Check("Watercraft select builds its root under the parent",
+                screen.Root != null && screen.Root.parent == host);
+
+            // Title bar + controller hints (spec "Visible controller hints":
+            // tabbed screens also show the LB/RB tab hint).
+            UnityEngine.UI.Text title = FindMenuText(screen.Root, "TitleBar/Title");
+            UnityEngine.UI.Text hints = FindMenuText(screen.Root, "TitleBar/Hints");
+            Check("Title bar reads WATERCRAFT SELECT",
+                title != null && title.text == "WATERCRAFT SELECT");
+            Check("Title hints carry A/B and the LB/RB tab hint",
+                hints != null && hints.text.Contains("(A) ENTER")
+                && hints.text.Contains("(B) GO BACK") && hints.text.Contains("LB/RB"));
+
+            // Four thumbnails; the selected tile carries frame + 1P badge.
+            Check("Four watercraft thumbnails built",
+                screen.Root.Find("Tile0") != null && screen.Root.Find("Tile3") != null
+                && screen.Root.Find("Tile4") == null);
+            screen.SetSelectedTile(2);
+            Check("Selected tile moves the highlight",
+                screen.SelectedTile == 2
+                && screen.Root.Find("Tile2/SelectedFrame") != null
+                && screen.Root.Find("Tile2/SelectedFrame").gameObject.activeSelf
+                && screen.Root.Find("Tile2/Badge1P").gameObject.activeSelf
+                && !screen.Root.Find("Tile0/SelectedFrame").gameObject.activeSelf);
+            RiderDefinition previewRider = RiderDefinition.DefaultRoster[2];
+            UnityEngine.UI.Text previewName =
+                FindMenuText(screen.Root, "PreviewPanel/RiderName");
+            Check("Preview panel shows the selected rider's name",
+                previewName != null
+                && previewName.text == previewRider.DisplayName.ToUpperInvariant());
+
+            // NORMAL tab: gauges visible but locked at neutral and dimmed.
+            Check("Screen starts on the NORMAL tab", !screen.IsCustom);
+            UnityEngine.UI.Text normalTab =
+                FindMenuText(screen.Root, "SettingsPanel/TabNormal");
+            UnityEngine.UI.Text customTab =
+                FindMenuText(screen.Root, "SettingsPanel/TabCustom");
+            Check("NORMAL tab highlighted under NORMAL",
+                normalTab != null && normalTab.color == theme.AccentLime
+                && customTab != null && customTab.color != theme.AccentLime);
+            UnityEngine.CanvasGroup gauges =
+                screen.Root.Find("SettingsPanel/Sliders").GetComponent<UnityEngine.CanvasGroup>();
+            Check("NORMAL locks the gauges (dimmed, non-interactable)",
+                gauges != null && !gauges.interactable
+                && Mathf.Approximately(gauges.alpha, 0.45f));
+
+            RectTransform[] markers = FindSliderMarkers(screen.Root);
+            Check("Three gauge rows built",
+                markers.Length == WatercraftSelectScreen.SliderCount);
+            Check("Neutral preset parks every marker at the track centre",
+                markers.All(m => Mathf.Approximately(m.anchoredPosition.x, 0f)));
+            screen.AdjustFocusedSlider(0.5f); // locked under NORMAL: no-op
+            Check("Locked gauges ignore adjustment under NORMAL",
+                markers.All(m => Mathf.Approximately(m.anchoredPosition.x, 0f)));
+
+            // Switch to CUSTOM: gauges unlock, focus lands on the first row.
+            screen.SetTab(true);
+            Check("CUSTOM tab active after switching", screen.IsCustom);
+            Check("CUSTOM tab highlighted after switching",
+                customTab.color == theme.AccentLime && normalTab.color != theme.AccentLime);
+            Check("CUSTOM unlocks the gauges",
+                gauges.interactable && Mathf.Approximately(gauges.alpha, 1f));
+            Check("Focus starts on the first gauge", screen.FocusedSlider == 0);
+
+            // Marker travel: axis 0..1 maps linearly onto −160..160.
+            TuningPreset custom = TuningPreset.Normal;
+            custom.Mode = TuningPresetMode.Custom;
+            custom.HandlingLightHeavy = 0.25f;
+            screen.SetPreset(custom);
+            Check("Seeded CUSTOM preset moves the handling marker",
+                Mathf.Approximately(markers[0].anchoredPosition.x, -80f));
+
+            screen.SetSliderFocus(1);
+            screen.AdjustFocusedSlider(0.25f); // engine 0.5 → 0.75
+            Check("Sweeping the focused gauge moves its marker",
+                Mathf.Approximately(markers[1].anchoredPosition.x, 80f));
+            screen.AdjustFocusedSlider(2f); // clamps at the track end
+            Check("Gauge sweep clamps at the track end",
+                Mathf.Approximately(markers[1].anchoredPosition.x, 160f));
+            Check("Unfocused gauges stay put",
+                Mathf.Approximately(markers[0].anchoredPosition.x, -80f)
+                && Mathf.Approximately(markers[2].anchoredPosition.x, 0f));
+
+            // Back to NORMAL: axes reset to neutral, gauges lock again.
+            screen.SetTab(false);
+            Check("Returning to NORMAL resets the axes to neutral",
+                !screen.IsCustom
+                && Mathf.Approximately(screen.Preset.HandlingLightHeavy, 0.5f)
+                && Mathf.Approximately(screen.Preset.EngineDashTopEnd, 0.5f)
+                && Mathf.Approximately(screen.Preset.GripLooseTight, 0.5f)
+                && markers.All(m => Mathf.Approximately(m.anchoredPosition.x, 0f)));
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(watercraftGo);
+        }
+
+        // --- Tabbed-screen navigation rule (game-shell spec "Switch tabs") ---
+        GameObject navGo = new GameObject("MenuNavTabSelfTest");
+        try
+        {
+            MenuNav nav = navGo.AddComponent<MenuNav>();
+            FakeInputSource fake = new FakeInputSource();
+            nav.SetSource(fake);
+            nav.ItemCount = 3;
+            nav.VerticalMovesFocus = false;
+            fake.Navigate = new Vector2(0f, -1f);
+            nav.Tick();
+            Check("VerticalMovesFocus=false: vertical input never steps the list",
+                nav.SelectedIndex == 0);
+            fake.Navigate = Vector2.zero;
+            nav.Tick();
+            fake.Navigate = new Vector2(1f, 0f);
+            nav.Tick();
+            Check("VerticalMovesFocus=false: horizontal input still steps focus",
+                nav.SelectedIndex == 1);
+            nav.VerticalMovesFocus = true;
+            fake.Navigate = Vector2.zero;
+            nav.Tick();
+            fake.Navigate = new Vector2(0f, -1f);
+            nav.Tick();
+            Check("VerticalMovesFocus=true: vertical input steps focus again",
+                nav.SelectedIndex == 2);
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(navGo);
+        }
+
+        // --- Circuit Ranking: real circuit data -----------------------------
+        ChampionshipCircuit circuit = new ChampionshipCircuit(
+            RaceDifficulty.Normal, playerRacerId: 1);
+        Check("First race result submits",
+            circuit.SubmitRaceResult(new[] { 1, 2, 3, 4 }));
+        Check("Points follow the championship table",
+            circuit.Points(1) == 7 && circuit.Points(2) == 4
+            && circuit.Points(3) == 2 && circuit.Points(4) == 1);
+        IReadOnlyList<int> standings = circuit.Standings();
+        Check("Standings sort by points",
+            standings.Count == ChampionshipCircuit.RacerCount
+            && standings[0] == 1 && standings[1] == 2
+            && standings[2] == 3 && standings[3] == 4);
+
+        GameObject rankingGo = new GameObject("CircuitRankingSelfTest");
+        try
+        {
+            RectTransform host = rankingGo.AddComponent<RectTransform>();
+            CircuitRankingScreen ranking = new CircuitRankingScreen(host, circuit);
+            ranking.Theme = theme;
+            ranking.RankingRowPrefab = rowPrefab;
+            ranking.PlateRankingSprite = rankingSprite;
+            ranking.BackdropSprite = backdropSprite;
+            ranking.SeparatorSprite = separatorSprite;
+            ranking.Build();
+
+            Check("Ranking builds its root under the parent",
+                ranking.Root != null && ranking.Root.parent == host);
+            UnityEngine.UI.Text header =
+                FindMenuText(ranking.Root, "RankingPlate/Header");
+            Check("Header reads CIRCUIT RANKING",
+                header != null && header.text == "CIRCUIT RANKING");
+
+            bool rowsOk = true;
+            for (int i = 0; i < ChampionshipCircuit.RacerCount; i++)
+            {
+                UnityEngine.UI.Text rank =
+                    FindMenuText(ranking.Root, $"RankingPlate/Row{i}/Rank");
+                UnityEngine.UI.Text name =
+                    FindMenuText(ranking.Root, $"RankingPlate/Row{i}/Name");
+                UnityEngine.UI.Text points =
+                    FindMenuText(ranking.Root, $"RankingPlate/Row{i}/Points");
+                int racerId = standings[i];
+                RiderDefinition rider = RiderDefinition.GetDefaultRider(racerId);
+                rowsOk &= rank != null && rank.text == (i + 1).ToString();
+                rowsOk &= name != null && rider != null
+                    && name.text == rider.DisplayName.ToUpperInvariant();
+                rowsOk &= points != null
+                    && points.text == "POINTS " + circuit.Points(racerId);
+            }
+            Check("Four standings rows: rank, rider name and points", rowsOk);
+
+            // 1st place carries the lime accent (menu-style Screen 3).
+            UnityEngine.UI.Text firstRank =
+                FindMenuText(ranking.Root, "RankingPlate/Row0/Rank");
+            Check("1st place rank uses the lime accent",
+                firstRank != null && firstRank.color == theme.AccentLime);
+
+            // Separators between rows, none below the last.
+            Check("Row separators between the four rows",
+                ranking.Root.Find("RankingPlate/Separator0") != null
+                && ranking.Root.Find("RankingPlate/Separator2") != null
+                && ranking.Root.Find("RankingPlate/Separator3") == null);
+
+            // Advancement line: the circuit's own rules data decides the
+            // threshold for the round just about to be raced.
+            int nextRound = Mathf.Min(circuit.RoundsCompleted + 1,
+                Scoring.AdvancementTable(RaceDifficulty.Normal).Length);
+            UnityEngine.UI.Text advance = FindMenuText(ranking.Root, "AdvanceLine");
+            Check("Advance line shows the real threshold for the next round",
+                advance != null
+                && advance.text == "POINTS NEEDED TO ADVANCE  "
+                    + Scoring.PointsRequired(RaceDifficulty.Normal, nextRound));
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(rankingGo);
+        }
+    }
+
+    private static UnityEngine.UI.Text FindMenuText(RectTransform root, string path)
+    {
+        Transform tf = root.Find(path);
+        return tf != null ? tf.GetComponent<UnityEngine.UI.Text>() : null;
+    }
+
+    private static RectTransform[] FindSliderMarkers(RectTransform root)
+    {
+        List<RectTransform> markers = new List<RectTransform>();
+        Transform host = root.Find("SettingsPanel/Sliders");
+        if (host == null)
+        {
+            return markers.ToArray();
+        }
+        foreach (Transform slider in host)
+        {
+            Transform marker = slider.Find("Marker");
+            if (marker != null)
+            {
+                markers.Add(marker.GetComponent<RectTransform>());
+            }
+        }
+        return markers.ToArray();
+    }
+
+    private static Sprite LoadMenuSprite(string name)
+    {
+        return AssetDatabase.LoadAssetAtPath<Sprite>(
+            "Assets/WaveRace86/Art/UI/Sprites/" + name + ".asset");
     }
 
     private static void Check(string description, bool condition)
