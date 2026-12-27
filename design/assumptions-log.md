@@ -966,3 +966,58 @@ itself instead of asking the user. Format per entry:
   options"; specs/art-assets "Audio asset reuse"; design.md §8; design/
   reference-index.md §4/§6; research-log 6.3.
 - **Task:** 6.3
+
+## 6.4 — SaveService, options menu, championship/time trial/2P VS, records
+
+- **Date:** 2026-12-26
+- **Q:** Where does SaveService store data and with which schema?
+- **Decision:** `Scripts/Core/SaveService.cs` (task-binding path) implements the
+  existing `ISaveService` unchanged; one JSON document
+  `<SaveDataDirectory>/save.json` mapping opaque string keys to string values
+  (`{ "version": 1, "entries": { "<key>": "<value>" } }`). Keys stay opaque
+  (TuningStore already uses `tuning/watercraft-<id>`); records use
+  `records/<courseId>/<CourseVariant>/<n|c>` so task 6.9's orientation selector
+  only adds variants to the vocabulary, not a new scheme. The
+  directory comes from `IPlatformServices.SaveDataDirectory` (persistentDataPath);
+  the file is created on first save, corrupted files degrade to empty instead of
+  throwing. `SaveServiceStub` stays for the seam tests (3.4).
+- **Sources:** openspec/changes/build-wave-race-86/tasks.md 6.4;
+  specs/game-modes/spec.md ("persistence", "records"); design/assumptions-log.md
+  3.4 (ISaveService seam).
+- **Task:** 6.4
+
+- **Q:** Time Trials spec demands a 5-choice pause menu (Continue, Restart,
+  Watercraft Select, Course Select, Quit The Game) but the shared RacePause menu
+  from 6.2 has 4 entries (Continue, Retire, Start From Beginning, Quit). Reuse or
+  fork?
+- **Decision:** TimeTrial gets its own 5-choice pause menu; the shared RacePause
+  keeps serving the ranked modes. Both are uGUI built in code from MenuController
+  helpers; the TimeTrial pause screen disables the generic one while a time trial
+  runs. No spec conflict — the two menus are specified per mode.
+- **Sources:** specs/game-modes/spec.md "Time trials pause menu";
+  specs/hud-and-feedback/spec.md (RacePause entries, task 6.2).
+- **Task:** 6.4
+
+- **Q:** How do championship "4 racers" and rider identity work when no
+  RiderRoster class exists?
+- **Decision:** ChampionshipCircuit takes the roster as `IList<RiderDefinition>`
+  (defaults to `RiderDefinition.DefaultRoster`, exactly 4 riders per spec). The
+  player's rider is identified by id as everywhere else (RaceSelection.RiderId).
+- **Sources:** specs/game-modes/spec.md "Championship";
+  Scripts/Watercraft/RiderDefinition.cs.
+- **Task:** 6.4
+
+- **Q:** Do records store the 1/1000 s time and the initials, and what marks
+  N/C?
+- **Decision:** A record = best time in milliseconds (long, 1/1000 s precision per
+  spec) + 3-character initials. Storage keys are
+  `records/<courseId>/<variant>/<n|c>` — one ranked ("N", Normal waves only,
+  per the water spec) and one unranked ("C", Custom waves) slot per
+  (courseId, CourseVariant) pair, matching the CourseVariant doc comment
+  ("records are keyed by (courseId, variant) at save time") and task 6.9's
+  re-key plan; only `standard` records exist until 6.9 adds the orientation
+  selector. A Custom run never overwrites a ranked record, but "See Records"
+  shows both. The marker lives in the key, not in the payload.
+- **Sources:** specs/game-modes/spec.md "Time trials" (1/1000 s, initials, N/C
+  markers); specs/courses-and-waves/spec.md (Normal ranks).
+- **Task:** 6.4

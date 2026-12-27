@@ -115,6 +115,10 @@ public static class WaveRace86SelfTest
         // engine/UI, and music-zone selection picks the nearest zone.
         CheckAudioFallback();
 
+        // Task 6.4: persistence (JSON save file, records, options, unlocks)
+        // and the three race modes (championship circuit, time trials, 2P VS).
+        CheckPersistenceAndModes();
+
         if (s_failures > 0)
         {
             throw new Exception(
@@ -2995,6 +2999,396 @@ public static class WaveRace86SelfTest
             }
         }
         return peak > 0.01f;
+    }
+
+    // --- Task 6.4: persistence + the three race modes ------------------------
+
+    private static void CheckPersistenceAndModes()
+    {
+        string dir = System.IO.Path.Combine(
+            System.IO.Path.GetTempPath(), "wr86-selftest-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            CheckSaveServiceRoundTrip(dir);
+            CheckGameSaveLocator();
+            CheckRecordStoreRoundTrip(dir);
+            CheckOptionsStoreRoundTrip(dir);
+            CheckChampionshipCircuit();
+            CheckTimeTrialRules();
+            CheckTwoPlayerVsRules();
+        }
+        finally
+        {
+            try
+            {
+                if (System.IO.Directory.Exists(dir))
+                {
+                    System.IO.Directory.Delete(dir, true);
+                }
+            }
+            catch (Exception)
+            {
+                // Best-effort cleanup; the temp dir is disposable.
+            }
+        }
+    }
+
+    private static void CheckSaveServiceRoundTrip(string dir)
+    {
+        SaveService save = new SaveService(dir);
+        Check("SaveService writes save.json in the target directory",
+            save.FilePath == System.IO.Path.Combine(dir, SaveService.FileName));
+
+        Check("Save stores a value", save.Save("greeting/key", "hello"));
+        Check("Save writes the versioned JSON document",
+            System.IO.File.ReadAllText(save.FilePath).Contains("\"version\""));
+
+        // "Restart the game": a fresh service over the same directory.
+        SaveService restarted = new SaveService(dir);
+        Check("Scenario \"Restart\": saved value survives the restart",
+            restarted.Load("greeting/key") == "hello" && restarted.Count == 1);
+
+        Check("Delete removes the key", restarted.Delete("greeting/key"));
+        Check("Deleted key loads as null", restarted.Load("greeting/key") == null);
+
+        // Corrupt file degrades to an empty store instead of crashing.
+        System.IO.File.WriteAllText(restarted.FilePath, "{{{ not json at all");
+        SaveService afterCorruption = new SaveService(dir);
+        Check("Corrupt save file degrades to an empty store",
+            afterCorruption.Count == 0 && afterCorruption.Load("anything") == null);
+
+        afterCorruption.Save("a", "1");
+        afterCorruption.Save("b", "2");
+        afterCorruption.EraseAll();
+        Check("EraseAll empties the store", afterCorruption.Count == 0);
+    }
+
+    private static void CheckGameSaveLocator()
+    {
+        ISaveService previous = null; // never touch the lazy default before this
+        try
+        {
+            SaveServiceStub stub = new SaveServiceStub();
+            GameSave.SetInstance(stub);
+            Check("GameSave.Instance returns the injected service",
+                ReferenceEquals(GameSave.Instance, stub));
+
+            GameSave.SetInstance(null);
+            Check("GameSave.SetInstance(null) restores the lazy real SaveService",
+                GameSave.Instance is SaveService);
+        }
+        finally
+        {
+            GameSave.SetInstance(previous);
+        }
+    }
+
+    private static void CheckRecordStoreRoundTrip(string dir)
+    {
+        string courseId = CourseLibrary.NormalCircuit[0];
+        SaveService save = new SaveService(dir);
+        RecordStore records = new RecordStore(save);
+
+        Check("KnownCourseIds covers the championship circuits",
+            RecordStore.KnownCourseIds().Contains(courseId)
+            && RecordStore.KnownCourseIds().Count >= CourseLibrary.NormalCircuit.Count);
+
+        Check("Submit stores the best time + initials",
+            records.Submit(courseId, CourseVariant.Standard, RecordSlot.Ranked,
+                12345, "ABC"));
+
+        // "Restart": fresh service + store over the same directory.
+        RecordStore restarted = new RecordStore(new SaveService(dir));
+        CourseRecord best = restarted.Load(courseId, CourseVariant.Standard, RecordSlot.Ranked);
+        Check("Scenario \"Restart\": record survives with time and initials",
+            best != null && best.BestTimeMillis == 12345 && best.Initials == "ABC"
+            && best.Marker == CourseRecord.RankedMarker);
+
+        Check("Slower time is not a record and keeps the old entry",
+            !restarted.Submit(courseId, CourseVariant.Standard, RecordSlot.Ranked,
+                99999, "ZZZ")
+            && restarted.Load(courseId, CourseVariant.Standard, RecordSlot.Ranked).BestTimeMillis == 12345);
+
+        Check("0.001 s faster (1 ms) IS a record",
+            restarted.Submit(courseId, CourseVariant.Standard, RecordSlot.Ranked,
+                12344, "BCD"));
+        Check("New record replaces time AND initials",
+            restarted.Load(courseId, CourseVariant.Standard, RecordSlot.Ranked).Initials == "BCD");
+
+        // Custom-wave runs land in the "C" slot and never touch the ranked one.
+        Check("Custom condition submits to the C slot",
+            restarted.Submit(courseId, CourseVariant.Standard, RecordSlot.Custom,
+                11000, "CST"));
+        Check("Ranked record untouched by the custom submit",
+            restarted.Load(courseId, CourseVariant.Standard, RecordSlot.Ranked).BestTimeMillis == 12344
+            && restarted.Load(courseId, CourseVariant.Standard, RecordSlot.Custom).Marker == CourseRecord.CustomMarker);
+
+        // Orientation variants key separately (design.md Decision 11 scheme).
+        Check("Mirrored variant keys separately from Standard",
+            restarted.Submit(courseId, CourseVariant.Mirrored, RecordSlot.Ranked,
+                12000, "MIR")
+            && restarted.Load(courseId, CourseVariant.Mirrored, RecordSlot.Ranked) != null
+            && restarted.Load(courseId, CourseVariant.Standard, RecordSlot.Ranked).BestTimeMillis == 12344);
+
+        restarted.EraseCourse(courseId);
+        Check("EraseCourse removes every variant and slot of the course",
+            restarted.ForCourse(courseId).Count == 0);
+
+        Check("SanitizeInitials keeps 3 A–Z letters",
+            CourseRecord.SanitizeInitials("a1b!").Length == 3
+            && CourseRecord.SanitizeInitials(null) == "AAA");
+    }
+
+    private static void CheckOptionsStoreRoundTrip(string dir)
+    {
+        SaveService save = new SaveService(dir);
+        OptionsStore options = new OptionsStore(save);
+
+        GameOptions fresh = options.Load();
+        Check("Fresh options default to AAA / Normal / Stereo / BGM on / Normal circuit",
+            fresh.Initials == GameOptions.DefaultInitials
+            && fresh.WaveCondition == WaveCondition.Normal
+            && fresh.OutputMode == SoundOutputMode.Stereo
+            && fresh.BgmEnabled
+            && fresh.UnlockedDifficulty == RaceDifficulty.Normal);
+
+        fresh.Initials = "JKL";
+        fresh.WaveCondition = WaveCondition.Wild;
+        fresh.OutputMode = SoundOutputMode.Headphones;
+        fresh.BgmEnabled = false;
+        options.Save(fresh);
+
+        GameOptions reloaded = new OptionsStore(new SaveService(dir)).Load();
+        Check("Scenario \"Restart\": options survive the restart",
+            reloaded.Initials == "JKL"
+            && reloaded.WaveCondition == WaveCondition.Wild
+            && reloaded.OutputMode == SoundOutputMode.Headphones
+            && !reloaded.BgmEnabled);
+
+        // Spec scenario "Restart after unlock": Hard stays selectable.
+        reloaded = options.UnlockNext(RaceDifficulty.Normal);
+        Check("Clearing Normal unlocks Hard", reloaded.UnlockedDifficulty == RaceDifficulty.Hard);
+        GameOptions afterRestart = new OptionsStore(new SaveService(dir)).Load();
+        Check("Scenario \"Restart after unlock\": Hard is still unlocked after relaunch",
+            afterRestart.IsDifficultyUnlocked(RaceDifficulty.Hard));
+
+        GameOptions kept = options.ApplyCircuitResult(afterRestart.Clone(), RaceDifficulty.Expert);
+        Check("Clearing Expert unlocks nothing further",
+            kept.UnlockedDifficulty == RaceDifficulty.Hard);
+    }
+
+    private static void CheckChampionshipCircuit()
+    {
+        Check("Circuit lengths: Normal 6 / Hard 7 / Expert 8",
+            ChampionshipCircuit.CoursesFor(RaceDifficulty.Normal).Count == 6
+            && ChampionshipCircuit.CoursesFor(RaceDifficulty.Hard).Count == 7
+            && ChampionshipCircuit.CoursesFor(RaceDifficulty.Expert).Count == 8);
+
+        bool threwOnShortRoster = false;
+        try
+        {
+            new ChampionshipCircuit(RaceDifficulty.Normal, 1, null,
+                RiderDefinition.DefaultRoster.Take(3).ToList());
+        }
+        catch (ArgumentException)
+        {
+            threwOnShortRoster = true;
+        }
+        Check("Circuit rejects a roster that is not 4 racers", threwOnShortRoster);
+
+        bool threwOnMissingPlayer = false;
+        try
+        {
+            new ChampionshipCircuit(RaceDifficulty.Normal, 99);
+        }
+        catch (ArgumentException)
+        {
+            threwOnMissingPlayer = true;
+        }
+        Check("Circuit rejects a player missing from the roster", threwOnMissingPlayer);
+
+        // Scenario "Complete a circuit": win all 6 Normal rounds → ranking +
+        // unlock persisted.
+        string dir = System.IO.Path.Combine(
+            System.IO.Path.GetTempPath(), "wr86-circuit-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            OptionsStore options = new OptionsStore(new SaveService(dir));
+            ChampionshipCircuit circuit = new ChampionshipCircuit(
+                RaceDifficulty.Normal, 1, options);
+
+            Check("Circuit starts on round 1 of 6",
+                circuit.RoundNumber == 1 && circuit.CurrentCourseId == CourseLibrary.NormalCircuit[0]
+                && !circuit.IsOver);
+
+            for (int round = 0; round < 6; round++)
+            {
+                Check($"Round {round + 1} runs the next circuit course",
+                    circuit.CurrentCourseId == ChampionshipCircuit.CoursesFor(RaceDifficulty.Normal)[round]);
+                Check($"Round {round + 1} result accepted",
+                    circuit.SubmitRaceResult(new[] { 1, 2, 3, 4 }));
+            }
+
+            Check("Winning all rounds clears the circuit",
+                circuit.IsComplete && !circuit.IsEliminated && circuit.Points(1) == 42);
+            Check("Circuit ranking puts the 6-time winner first",
+                circuit.Standings()[0] == 1);
+            Check("Finished circuit offers no more courses", circuit.CurrentCourseId == null);
+            Check("Results after the circuit are rejected",
+                !circuit.SubmitRaceResult(new[] { 1, 2, 3, 4 }));
+
+            GameOptions saved = new OptionsStore(new SaveService(dir)).Load();
+            Check("Scenario \"Complete a circuit\": Hard unlocked and persisted",
+                saved.UnlockedDifficulty == RaceDifficulty.Hard);
+        }
+        finally
+        {
+            try { System.IO.Directory.Delete(dir, true); } catch (Exception) { }
+        }
+
+        // Elimination: on Hard the round-1 threshold is 2 points; finishing 4th
+        // (1 point) ends the circuit immediately.
+        ChampionshipCircuit doomed = new ChampionshipCircuit(RaceDifficulty.Hard, 1);
+        Check("Hard round 1 needs 2 points to advance",
+            Scoring.PointsRequired(RaceDifficulty.Hard, 1) == 2);
+        Check("4th place (1 point) fails the Hard round-1 threshold",
+            doomed.SubmitRaceResult(new[] { 2, 3, 4, 1 }) && doomed.IsEliminated && doomed.IsOver);
+        Check("Eliminated circuit stops at the failed round",
+            doomed.RoundsCompleted == 1 && doomed.CurrentCourseId == null);
+    }
+
+    private static void CheckTimeTrialRules()
+    {
+        Check("Time Trials pause menu has the 5 spec entries in order",
+            TimeTrial.PauseMenuEntries.Count == 5
+            && TimeTrial.PauseMenuEntries[0] == "CONTINUE"
+            && TimeTrial.PauseMenuEntries[4] == "QUIT THE GAME");
+
+        string dir = System.IO.Path.Combine(
+            System.IO.Path.GetTempPath(), "wr86-timetrial-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            RecordStore records = new RecordStore(new SaveService(dir));
+            TimeTrial trial = new TimeTrial(records);
+            string courseId = CourseLibrary.NormalCircuit[0];
+
+            trial.Start(courseId);
+            trial.Tick(1.75f);
+            Check("Clock runs at 1/1000 s precision (1.75 s = 1750 ms)",
+                trial.ElapsedMillis == 1750 && trial.IsRunning);
+            Check("First run on an empty course is a new record", trial.IsNewRecord);
+            Check("Scenario \"New record\": submit stores time + initials",
+                trial.SubmitRun("ABC") && trial.BestMillis == 1750
+                && trial.BestRecord.Initials == "ABC"
+                && trial.BestRecord.Slot == RecordSlot.Ranked);
+
+            // Same time again: not a record (must be strictly faster).
+            trial.Restart();
+            trial.Tick(1.75f);
+            Check("Equal time is not a record", !trial.IsNewRecord && !trial.SubmitRun("DEF"));
+            Check("Non-record submit keeps the old initials",
+                trial.BestRecord.Initials == "ABC");
+
+            // Exactly 1 ms faster (1.7490234375 s is binary-exact → 1749 ms).
+            trial.Restart();
+            trial.Tick(1.7490234375f);
+            Check("1.7490234375 s reads as 1749 ms", trial.ElapsedMillis == 1749);
+            Check("Scenario \"New record\": 0.001 s faster opens the record path",
+                trial.IsNewRecord && trial.SubmitRun("XYZ"));
+            Check("New record replaces time and initials",
+                trial.BestMillis == 1749 && trial.BestRecord.Initials == "XYZ");
+
+            // Custom-wave runs rank in the C slot and never touch the N record.
+            trial.Start(courseId, CourseVariant.Standard, WaveCondition.Wild);
+            Check("Wild waves use the Custom slot",
+                TimeTrial.RecordSlotFor(WaveCondition.Wild) == RecordSlot.Custom
+                && TimeTrial.RecordSlotFor(WaveCondition.Normal) == RecordSlot.Ranked);
+            trial.Tick(1.0f);
+            Check("Custom run submits to its own slot", trial.SubmitRun("CUS"));
+            Check("Ranked record untouched by the custom run",
+                records.Load(courseId, CourseVariant.Standard, RecordSlot.Ranked).BestTimeMillis == 1749);
+
+            // Restart survival: fresh store over the same directory.
+            TimeTrial restarted = new TimeTrial(new RecordStore(new SaveService(dir)));
+            restarted.Start(courseId);
+            Check("Scenario \"Restart\": stored best survives the restart",
+                restarted.BestMillis == 1749 && restarted.BestRecord.Initials == "XYZ");
+        }
+        finally
+        {
+            try { System.IO.Directory.Delete(dir, true); } catch (Exception) { }
+        }
+    }
+
+    private static void CheckTwoPlayerVsRules()
+    {
+        TwoPlayerVs handicap = new TwoPlayerVs(true);
+        Check("Handicap ON: player 2 gets the 1.05 top-speed factor",
+            Mathf.Approximately(handicap.HandicapFactor(TwoPlayerVs.PlayerTwo), 1.05f));
+        Check("Handicap ON: player 1 keeps factor 1",
+            Mathf.Approximately(handicap.HandicapFactor(TwoPlayerVs.PlayerOne), 1f));
+
+        TwoPlayerVs even = new TwoPlayerVs(false);
+        Check("Handicap OFF: both players factor 1",
+            Mathf.Approximately(even.HandicapFactor(TwoPlayerVs.PlayerOne), 1f)
+            && Mathf.Approximately(even.HandicapFactor(TwoPlayerVs.PlayerTwo), 1f));
+
+        Check("Split screen: player 1 on top, player 2 below",
+            TwoPlayerVs.SplitScreenRect(TwoPlayerVs.PlayerOne).yMin == 0.5f
+            && TwoPlayerVs.SplitScreenRect(TwoPlayerVs.PlayerTwo).yMin == 0f
+            && TwoPlayerVs.SplitScreenRect(TwoPlayerVs.PlayerOne).height == 0.5f);
+
+        Check("Alternate colors distinguish the two watercraft",
+            TwoPlayerVs.AlternateColor(TwoPlayerVs.PlayerOne)
+                != TwoPlayerVs.AlternateColor(TwoPlayerVs.PlayerTwo));
+
+        // End condition: first to the goal wins; a later finish is ignored.
+        Check("First player to reach the goal wins",
+            handicap.SubmitFinish(TwoPlayerVs.PlayerTwo)
+            && handicap.IsOver && handicap.WinnerPlayer == TwoPlayerVs.PlayerTwo);
+        Check("Finish after the run is over is ignored",
+            !handicap.SubmitFinish(TwoPlayerVs.PlayerOne));
+
+        // Retirement ends the run too; with no finish there is no winner.
+        TwoPlayerVs retired = new TwoPlayerVs(false);
+        Check("Retirement ends the race without a winner",
+            retired.SubmitRetire(TwoPlayerVs.PlayerOne)
+            && retired.IsOver && retired.WinnerPlayer == 0);
+        Check("Retire after the run is over is ignored",
+            !retired.SubmitRetire(TwoPlayerVs.PlayerTwo));
+
+        TwoPlayerVs retireAfterFinish = new TwoPlayerVs(false);
+        retireAfterFinish.SubmitFinish(TwoPlayerVs.PlayerOne);
+        Check("Retire after a finish does not change the winner",
+            !retireAfterFinish.SubmitRetire(TwoPlayerVs.PlayerTwo)
+            && retireAfterFinish.WinnerPlayer == TwoPlayerVs.PlayerOne);
+
+        // Invalid player ids are rejected.
+        Check("Invalid player ids are rejected",
+            !handicap.SubmitFinish(3) && !retired.SubmitRetire(0));
+
+        // The factor actually reaches the jetski's speed model, and the MAX
+        // endpoint stays hard-capped at Constants.MaxSpeed.
+        GameObject go = new GameObject("handicap-jetski");
+        try
+        {
+            JetskiController jetski = go.AddComponent<JetskiController>();
+            jetski.HandicapTopSpeedFactor = TwoPlayerVs.HandicapTopSpeedMultiplier;
+            Check("Handicap raises the cruise target speed (18 → 18.9 m/s)",
+                Mathf.Approximately(jetski.CurrentTargetSpeedAt(0),
+                    Constants.CruiseSpeed * TwoPlayerVs.HandicapTopSpeedMultiplier));
+            Check("Handicap keeps the MAX endpoint capped at 26 m/s",
+                Mathf.Approximately(jetski.CurrentTargetSpeedAt(Constants.MaxPower),
+                    Constants.MaxSpeed));
+            jetski.HandicapTopSpeedFactor = 1f;
+            Check("Factor 1 restores the spec's 18/26 m/s band",
+                Mathf.Approximately(jetski.CurrentTargetSpeedAt(0), Constants.CruiseSpeed)
+                && Mathf.Approximately(jetski.CurrentTargetSpeedAt(Constants.MaxPower), Constants.MaxSpeed));
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(go);
+        }
     }
 
     private static void Check(string description, bool condition)

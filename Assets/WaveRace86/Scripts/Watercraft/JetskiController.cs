@@ -94,6 +94,14 @@ namespace WaveRace86
                  "code exists in group 3 yet (assumptions-log 3.4).")]
         [Range(1, 5)] public int CollisionStabilityRating = 3;
 
+        [Tooltip("2P VS handicap (task 6.4, game-modes spec \"2P VS split screen\"): " +
+                 "multiplies the whole cruise→top-speed band. 1 = no handicap " +
+                 "(default — every pre-6.4 behaviour unchanged); TwoPlayerVs sets " +
+                 "HandicapTopSpeedMultiplier (1.05, \"slightly higher top speed\") on " +
+                 "the handicapped player's craft. The MAX endpoint stays hard-capped " +
+                 "at Constants.MaxSpeed by CurrentTargetSpeedAt.")]
+        public float HandicapTopSpeedFactor = 1f;
+
         [Tooltip("Input abstraction (IInputSource, task 1.5). Null reads neutral " +
                  "steering — the craft still accelerates automatically.")]
         public IInputSource Input;
@@ -213,7 +221,8 @@ namespace WaveRace86
         {
             return Mathf.Min(
                 Constants.MaxSpeed,
-                TopSpeedForPower(power) * RiderSpeedBandFactor * tuning.TopSpeedFactor);
+                TopSpeedForPower(power) * RiderSpeedBandFactor * tuning.TopSpeedFactor
+                    * Mathf.Max(0f, HandicapTopSpeedFactor));
         }
 
         private void OnEnable()

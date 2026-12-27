@@ -120,6 +120,12 @@ public class MenuController : MonoBehaviour
     private bool m_racePaused;
     private int[] m_roster = { 1, 2, 3, 4 };
 
+    // Task 6.4 wiring: the options overlay (MainMenu role) and the time-trial
+    // pause menu that replaces the generic 4-entry pause menu (RacePause role).
+    private OptionsMenu m_optionsMenu;
+    private bool m_timeTrialMode;
+    private TimeTrialPauseMenu m_timeTrialPause;
+
     // Button edge detectors (IInputSource buttons read as held state).
     private bool m_prevSubmit;
     private bool m_prevCancel;
@@ -146,7 +152,13 @@ public class MenuController : MonoBehaviour
 
         BuildScreen();
 
-        if (Role == MenuRole.RacePause)
+        // Time Trials get their own 5-choice pause menu (game-modes spec
+        // "Time Trials"); the generic 4-entry pause menu stays out of the way
+        // for the whole run (design/assumptions-log.md task 6.4).
+        m_timeTrialMode = Role == MenuRole.RacePause
+            && RaceSelection.Mode == GameMode.TimeTrials;
+
+        if (Role == MenuRole.RacePause && !m_timeTrialMode)
         {
             BuildPauseOverlay();
         }
@@ -177,6 +189,30 @@ public class MenuController : MonoBehaviour
         if (Role == MenuRole.RacePause)
         {
             SetupRaceFromSelection();
+
+            if (m_timeTrialMode)
+            {
+                // 5-choice pause menu + clock/record driver (task 6.4).
+                Canvas canvas = GetComponentInParent<Canvas>();
+                GameObject pauseGo = new GameObject("TimeTrialPauseMenu");
+                if (canvas != null)
+                {
+                    pauseGo.transform.SetParent(canvas.transform, false);
+                }
+                m_timeTrialPause = pauseGo.AddComponent<TimeTrialPauseMenu>();
+                m_timeTrialPause.Initialize(InputAsset);
+
+                GameObject runnerGo = new GameObject("TimeTrialRunner");
+                TimeTrialRunner runner = runnerGo.AddComponent<TimeTrialRunner>();
+                runner.CourseId = RaceSelection.CourseId;
+            }
+            else if (RaceSelection.Mode == GameMode.TwoPlayerVs)
+            {
+                // Split screen, alternate colors, handicap (task 6.4).
+                GameObject twoPGo = new GameObject("TwoPlayerSetup");
+                twoPGo.transform.SetParent(transform, false);
+                twoPGo.AddComponent<TwoPlayerRaceSetup>();
+            }
         }
     }
 
@@ -208,6 +244,12 @@ public class MenuController : MonoBehaviour
                 break;
 
             case MenuRole.MainMenu:
+                // While the options overlay (task 6.4) is open it owns the
+                // input; the main menu underneath stays frozen.
+                if (m_optionsMenu != null && m_optionsMenu.IsOpen)
+                {
+                    break;
+                }
                 if (submit)
                 {
                     OnMenuSubmit();
@@ -219,6 +261,10 @@ public class MenuController : MonoBehaviour
                 break;
 
             case MenuRole.RacePause:
+                if (m_timeTrialMode)
+                {
+                    break; // TimeTrialPauseMenu owns Start while a trial runs
+                }
                 if (pause)
                 {
                     TogglePause();
@@ -245,8 +291,9 @@ public class MenuController : MonoBehaviour
                 m_savedMainIndex = m_nav.SelectedIndex;
                 if (m_mode == GameMode.Options)
                 {
-                    // The options screen (Name Change, See Records, ...) is
-                    // task 6.4; until then the entry stays put.
+                    // Task 6.4: the six-entry options screen (game-shell spec
+                    // "Options screen") opens as an overlay over the main menu.
+                    OpenOptionsMenu();
                     break;
                 }
                 // Stunt Mode has no difficulty step (WR64 stunt runs are single
@@ -280,6 +327,39 @@ public class MenuController : MonoBehaviour
                 GameFlow.LoadRace();
                 break;
         }
+    }
+
+    /// <summary>
+    /// Task 6.4: opens the six-entry options overlay (game-shell spec "Options
+    /// screen"). Created lazily under the canvas; it owns its own MenuNav and
+    /// input source, plays the options track (design/reference-index.md §6) and
+    /// restores the main menu with its previous focus when it closes.
+    /// </summary>
+    private void OpenOptionsMenu()
+    {
+        if (m_optionsMenu == null)
+        {
+            Canvas canvas = GetComponentInParent<Canvas>();
+            if (canvas == null)
+            {
+                Debug.LogError("MenuController: no Canvas; options screen not built.");
+                return;
+            }
+
+            GameObject optionsGo = new GameObject("OptionsScreen");
+            optionsGo.transform.SetParent(canvas.transform, false);
+            m_optionsMenu = optionsGo.AddComponent<OptionsMenu>();
+            m_optionsMenu.NameChangeAsset = InputAsset;
+            m_optionsMenu.Initialize(InputAsset);
+            m_optionsMenu.Closed += () =>
+            {
+                AudioManager.Instance?.PlayMusic(AudioManager.TitleTrackId);
+                ShowScreen(MenuScreen.Main, m_savedMainIndex);
+            };
+        }
+
+        m_optionsMenu.Open();
+        AudioManager.Instance?.PlayMusic(AudioManager.OptionsTrackId);
     }
 
     private void OnMenuBack()

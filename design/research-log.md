@@ -639,3 +639,29 @@ Rules:
   trick/crash/UI, BGM crossfade between title/menu, race-zone, options and
   victory tracks, and a Stereo/Mono/Headphones + BGM-toggle option surface for
   task 6.4's Options screen. No spec conflict.
+
+## 6.4 — Options, records and the three race modes
+- **Date:** 2026-12-26
+- **Queries:**
+  1. "Wave Race 64 options menu name change see records wave conditions sound erase course records save load"
+  2. "Wave Race 64 championship time trial 2P vs split screen handicap records initials N C marker"
+- **Sources:**
+  - https://www.nintendo.com/eu/media/downloads/games_8/emanuals/nintendo_8/Manual_Nintendo64_WaveRace64_EN.pdf ("Main Menu", "OPTIONS" and Controller Pak sections)
+- **Findings:**
+  1. The WR64 manual describes OPTIONS as "You can change settings or see the
+     records for each game mode" — one screen holding both settings and the
+     per-mode records, matching our six-entry Options list (Name Change, See
+     Records, Wave Conditions, Sound, Erase Course Records, Save And Load).
+  2. The manual's mode descriptions match the specs one-to-one: Championship =
+     "race your JET SKI watercraft against three computer controlled opponents
+     in a series of races in different locales" (our 4-racer circuits, 6/7/8
+     rounds); Time Trials = "race a course solo in an attempt to get the best
+     time"; 2P VS = "Raced on a split screen, this mode is a head-to-head
+     match for two players" with "two controllers to play".
+  3. WR64 save data lived on the Game Pak/Controller Pak and could be copied
+     between machines ("compare the times and scores ... restore the copied
+     data"); our equivalent is the JSON save file in persistentDataPath with
+     an explicit Save And Load options entry plus Erase Course Records.
+- **Applied:** ChampionshipCircuit/TimeTrial/TwoPlayerVs implement the mode
+  rules above; OptionsMenu exposes the six spec entries; records persist
+  through the new SaveService. No spec conflict.
