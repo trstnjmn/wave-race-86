@@ -3029,6 +3029,7 @@ public static class WaveRace86SelfTest
             CheckGameSaveLocator();
             CheckRecordStoreRoundTrip(dir);
             CheckOptionsStoreRoundTrip(dir);
+            CheckOrientationRecordsAndOptions(dir);
             CheckChampionshipCircuit();
             CheckTimeTrialRules();
             CheckTwoPlayerVsRules();
@@ -3191,6 +3192,120 @@ public static class WaveRace86SelfTest
         GameOptions kept = options.ApplyCircuitResult(afterRestart.Clone(), RaceDifficulty.Expert);
         Check("Clearing Expert unlocks nothing further",
             kept.UnlockedDifficulty == RaceDifficulty.Hard);
+    }
+
+    /// <summary>
+    /// Task 6.9: the (courseId, variant) record keying, the persisted course
+    /// orientation option and the Expert-circuit Reversed rule (design.md
+    /// Decision 11; courses-and-water spec "Orientation availability and
+    /// records").
+    /// </summary>
+    private static void CheckOrientationRecordsAndOptions(string dir)
+    {
+        string courseId = CourseLibrary.ExpertCircuit[0]; // coral-bay
+
+        // --- Scenario "Separate records": a best time on one orientation
+        // never touches another orientation's record (spec: "a best time is
+        // set on Mirrored Coral Bay THEN the Standard Coral Bay record is
+        // unchanged"). ---
+        RecordStore records = new RecordStore(new SaveService(dir));
+        Check("Scenario \"Separate records\": Standard Coral Bay record stored first",
+            records.Submit(courseId, CourseVariant.Standard, RecordSlot.Ranked,
+                12345, "STD"));
+
+        Check("Mirrored Coral Bay best time is stored as its own record",
+            records.Submit(courseId, CourseVariant.Mirrored, RecordSlot.Ranked,
+                11000, "MIR"));
+        Check("Scenario \"Separate records\": Standard Coral Bay record unchanged by the Mirrored time",
+            records.Load(courseId, CourseVariant.Standard, RecordSlot.Ranked).BestTimeMillis == 12345
+            && records.Load(courseId, CourseVariant.Standard, RecordSlot.Ranked).Initials == "STD");
+
+        Check("Reversed Coral Bay best time is stored as its own record",
+            records.Submit(courseId, CourseVariant.Reversed, RecordSlot.Ranked,
+                10500, "REV"));
+        Check("MirroredReversed Coral Bay best time is stored as its own record",
+            records.Submit(courseId, CourseVariant.MirroredReversed, RecordSlot.Ranked,
+                10000, "MRV"));
+        Check("All four orientations key separately (4 records on one course)",
+            records.ForCourse(courseId).Count == 4);
+
+        // Slower Mirrored run is not a record; the faster one is — and neither
+        // touches the other orientations.
+        Check("Slower Mirrored run is not a record",
+            !records.Submit(courseId, CourseVariant.Mirrored, RecordSlot.Ranked,
+                12000, "SLO"));
+        Check("Faster Mirrored run replaces only the Mirrored record",
+            records.Submit(courseId, CourseVariant.Mirrored, RecordSlot.Ranked,
+                9000, "FST")
+            && records.Load(courseId, CourseVariant.Mirrored, RecordSlot.Ranked).Initials == "FST"
+            && records.Load(courseId, CourseVariant.Standard, RecordSlot.Ranked).BestTimeMillis == 12345
+            && records.Load(courseId, CourseVariant.Reversed, RecordSlot.Ranked).BestTimeMillis == 10500
+            && records.Load(courseId, CourseVariant.MirroredReversed, RecordSlot.Ranked).BestTimeMillis == 10000);
+
+        // Restart over the same directory keeps every orientation's record.
+        RecordStore restarted = new RecordStore(new SaveService(dir));
+        Check("Scenario \"Restart\": all four orientation records survive",
+            restarted.ForCourse(courseId).Count == 4
+            && restarted.Load(courseId, CourseVariant.Standard, RecordSlot.Ranked).BestTimeMillis == 12345
+            && restarted.Load(courseId, CourseVariant.Mirrored, RecordSlot.Ranked).BestTimeMillis == 9000);
+
+        // TimeTrial carries the run's orientation through to SubmitRun: a
+        // Mirrored run writes only the Mirrored record.
+        TimeTrial mirroredTrial = new TimeTrial(restarted);
+        mirroredTrial.Start(courseId, CourseVariant.Mirrored, WaveCondition.Normal);
+        mirroredTrial.Tick(8.0f);
+        Check("Time Trial runs the chosen orientation and submits to its own record",
+            mirroredTrial.Variant == CourseVariant.Mirrored
+            && mirroredTrial.SubmitRun("TRM")
+            && restarted.Load(courseId, CourseVariant.Standard, RecordSlot.Ranked).BestTimeMillis == 12345);
+
+        records.EraseCourse(courseId);
+        Check("EraseCourse clears all four orientation records",
+            records.ForCourse(courseId).Count == 0);
+
+        // --- Orientation option persistence (Options → COURSE ORIENTATION,
+        // task 6.9): default Standard, survives restart, degrades on garbage. ---
+        SaveService save = new SaveService(dir);
+        OptionsStore options = new OptionsStore(save);
+        Check("Fresh options default to the Standard orientation",
+            options.Load().CourseOrientation == CourseVariant.Standard);
+
+        GameOptions chosen = options.Load();
+        chosen.CourseOrientation = CourseVariant.MirroredReversed;
+        options.Save(chosen);
+        Check("Scenario \"Restart\": the orientation option survives the restart",
+            new OptionsStore(new SaveService(dir)).Load().CourseOrientation
+                == CourseVariant.MirroredReversed);
+
+        save.Save(OptionsStore.KeyCourseOrientation, "not-a-variant");
+        Check("Unknown orientation value degrades to Standard",
+            options.Load().CourseOrientation == CourseVariant.Standard);
+
+        // --- Scenario "Expert circuit": all 8 Expert courses run Reversed
+        // (spec + research-log 6.9 — WR64 Reverse is Expert with the tracks
+        // oriented backwards; the options orientation never overrides it). ---
+        Check("Expert circuit runs the Reversed orientation",
+            ChampionshipCircuit.VariantFor(RaceDifficulty.Expert) == CourseVariant.Reversed);
+        Check("Normal and Hard circuits run Standard",
+            ChampionshipCircuit.VariantFor(RaceDifficulty.Normal) == CourseVariant.Standard
+            && ChampionshipCircuit.VariantFor(RaceDifficulty.Hard) == CourseVariant.Standard);
+
+        ChampionshipCircuit expert = new ChampionshipCircuit(RaceDifficulty.Expert, 1);
+        Check("Expert circuit instance exposes the Reversed variant",
+            expert.Variant == CourseVariant.Reversed);
+
+        CourseLibrary.ClearCache();
+        foreach (string id in CourseLibrary.ExpertCircuit)
+        {
+            CourseDefinition reversed = CourseLibrary.Get(id, CourseVariant.Reversed);
+            CourseDefinition standard = CourseLibrary.Get(id, CourseVariant.Standard);
+            Check($"Expert course {id} resolves in the Reversed orientation",
+                reversed != null && reversed.CourseId == id
+                && standard != null && !ReferenceEquals(reversed, standard));
+        }
+        Check("Variant lookups are cached (same instance on re-get)",
+            ReferenceEquals(CourseLibrary.Get(courseId, CourseVariant.Reversed),
+                CourseLibrary.Get(courseId, CourseVariant.Reversed)));
     }
 
     private static void CheckChampionshipCircuit()

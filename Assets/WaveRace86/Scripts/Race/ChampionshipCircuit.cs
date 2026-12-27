@@ -96,6 +96,25 @@ public sealed class ChampionshipCircuit
     /// <summary>The circuit's difficulty (Normal 6 / Hard 7 / Expert 8 rounds).</summary>
     public RaceDifficulty Difficulty => m_difficulty;
 
+    /// <summary>
+    /// The course orientation this circuit's courses run in (design.md Decision
+    /// 11, task 6.9; spec "Orientation availability and records"): Expert runs
+    /// all 8 courses Reversed — WR64's Reverse difficulty is "Expert with the
+    /// tracks oriented backwards" (research-log 6.9) — every other difficulty
+    /// runs Standard. The player's options orientation applies to Time Trials /
+    /// 2P VS only and never overrides the Expert circuit.
+    /// </summary>
+    public CourseVariant Variant => VariantFor(m_difficulty);
+
+    /// <summary>The orientation variant a difficulty runs its courses in
+    /// (static rule shared with the course instantiation and the self-tests).</summary>
+    public static CourseVariant VariantFor(RaceDifficulty difficulty)
+    {
+        return difficulty == RaceDifficulty.Expert
+            ? CourseVariant.Reversed
+            : CourseVariant.Standard;
+    }
+
     /// <summary>The player's racer id.</summary>
     public int PlayerRacerId => m_playerRacerId;
 

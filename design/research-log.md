@@ -766,3 +766,35 @@ Rules:
 - **Applied:** menu-style.md now documents the implemented on-screen hint strings,
   the Title → Main → Difficulty → Watercraft → Course wizard flow and the exact
   MenuTheme.cs palette tokens. No spec conflict.
+
+## 6.9 — Course orientation selector and reverse records
+- **Queries:**
+  1. "Wave Race 64 options menu course selection reversed track orientation"
+- **Sources:**
+  - https://games.davenportz.com/nintendo/n64/Wave-Race-64.php (difficulty list:
+    "Up to four levels of difficulty ... Normal, Hard, Expert and Reverse, the
+    latter being Expert with the tracks oriented backwards"; "In Reverse mode,
+    you race the courses backwards")
+  - https://gamefaqs.gamespot.com/n64/199278-wave-race-64/faqs/3344 (Jdude84
+    FAQ: "If you win the gold cup on Expert, you get a Reverse option. Unlike
+    Mario Kart 64 where the tracks are only 'mirrored', in WaveRace 64 you can
+    actually run the courses in their opposite direction")
+  - https://gamefaqs.gamespot.com/n64/199278-wave-race-64/cheats ("Reverse Time
+    Trials ... This offers time trial scores completely separate from those
+    logged in on other difficulties")
+- **Findings:**
+  1. WR64's Reverse is the fourth difficulty: Expert with the tracks oriented
+     backwards — courses run in the opposite direction, NOT mirrored. This
+     confirms design.md §11 "Expert/Reverse uses Reversed for all 8 courses"
+     (mirroring is our own addition per the user's request).
+  2. WR64's Reverse Time Trials keep high scores "completely separate" from the
+     other difficulties — WR64 itself separates records per course orientation,
+     backing the (courseId, variant) record keying of task 6.9.
+  3. WR64's options menu (Name Change, See Records, wave type, ...) has no
+     orientation entry; the 4-variant orientation selector is our addition per
+     design.md §11 / task 6.9, applying to Time Trials and 2P VS.
+- **Applied:** ChampionshipCircuit.VariantFor(Expert) = Reversed for all 8
+  courses; an options "COURSE ORIENTATION" selector persists the player's
+  orientation for Time Trials / 2P VS; RecordStore already keys records by
+  (courseId, variant) — dedicated separate-record self-tests added. No spec
+  conflict.

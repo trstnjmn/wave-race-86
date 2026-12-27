@@ -1168,3 +1168,42 @@ itself instead of asking the user. Format per entry:
   Assets/WaveRace86/Editor/MenuSpriteFactory.cs; research-log 6.8 (N64 A/B menu
   convention, NORMAL/CUSTOM defaults).
 - **Task:** 6.8
+
+## 2026-12-27 — Task 6.9: orientation selector placement, wiring and record tests
+
+- **Question:** Task 6.9 adds a 4-variant course orientation selector to
+  OptionsMenu, makes Expert/Reverse use Reversed and keys records by
+  (courseId, variant). The game-shell spec lists exactly six options entries and
+  RecordStore (task 6.4) already shipped a variant-aware key scheme. Resolved:
+  1. **Selector placement:** "COURSE ORIENTATION" becomes a seventh options
+     entry directly after "WAVE CONDITIONS" (race settings grouped). The six
+     WR64/spec entries keep their relative order and wording; design.md §11
+     ("OptionsMenu exposes an orientation selector") and the task text are the
+     binding basis for the addition, and the spec's six-entry list stays a
+     subset. Selecting an orientation saves immediately and returns to the main
+     list (same pattern as WAVE CONDITIONS); the status line shows ORIENTATION
+     next to NAME/WAVES/SOUND/BGM, and SEE RECORDS suffixes non-Standard
+     records with their orientation so per-variant records stay distinguishable.
+  2. **Orientation scope:** the persisted option applies to Time Trials and
+     2P VS (spec: "Options SHALL let the player choose one of the 4 orientations
+     for Time Trials and 2P VS"); the Expert circuit ignores the option and
+     always runs Reversed (spec: "Expert / Reverse SHALL run its 8 courses in
+     the Reversed orientation"; research-log 6.9 — WR64 Reverse = Expert with
+     the tracks oriented backwards). TimeTrialRunner now starts runs with the
+     persisted orientation; ChampionshipCircuit exposes VariantFor(difficulty)
+     / Variant as the pure rule the (future) course instantiation will consume.
+  3. **Record keying:** RecordStore.KeyFor already writes
+     records/<courseId>/<lowercase-variant>/<n|c> (task 6.4 anticipated 6.9);
+     6.9 adds the missing self-tests — spec scenario "Separate records" (a
+     Mirrored best time leaves the Standard record unchanged and vice versa),
+     all four variants keying separately, and EraseCourse clearing every
+     variant.
+  4. **Persistence:** the orientation stores under options/course-orientation
+     (enum name, case-insensitive parse, default Standard — the same degrade
+     convention as the other options).
+- **Sources:** tasks.md 6.9; design.md §11; specs/courses-and-water
+  "Orientation availability and records"; specs/game-modes "Options and
+  records"; research-log 6.9; Assets/WaveRace86/Scripts/Core/Records.cs,
+  GameOptions.cs, UI/OptionsMenu.cs, Race/ChampionshipCircuit.cs,
+  Race/TimeTrial.cs.
+- **Task:** 6.9

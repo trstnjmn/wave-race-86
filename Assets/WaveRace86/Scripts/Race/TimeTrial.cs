@@ -60,8 +60,9 @@ public sealed class TimeTrial
     /// <summary>The course being raced; null before the first Start.</summary>
     public string CourseId => m_courseId;
 
-    /// <summary>Orientation variant of the run (Standard until task 6.9 adds
-    /// the selector).</summary>
+    /// <summary>Orientation variant of the run: the caller passes the player's
+    /// options orientation (TimeTrialRunner, task 6.9) — records key on
+    /// (courseId, variant).</summary>
     public CourseVariant Variant => m_variant;
 
     /// <summary>The wave condition the run uses; decides the N/C record slot
@@ -460,7 +461,11 @@ public class TimeTrialRunner : MonoBehaviour
         }
 
         GameOptions options = m_options.Load();
-        m_trial.Start(CourseId, CourseVariant.Standard, options.WaveCondition);
+        // Task 6.9: Time Trials run the orientation the player picked in
+        // Options → COURSE ORIENTATION. RecordStore keys records by
+        // (courseId, variant), so each orientation keeps its own best time
+        // (spec scenario "Separate records").
+        m_trial.Start(CourseId, options.CourseOrientation, options.WaveCondition);
 
         RaceManager raceManager = FindFirstObjectByType<RaceManager>();
         if (raceManager != null)

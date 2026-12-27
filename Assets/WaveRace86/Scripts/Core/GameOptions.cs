@@ -11,9 +11,9 @@
 //
 // This file owns the option VALUES and their persistence (OptionsStore over the
 // ISaveService seam); UI/OptionsMenu.cs renders them, Race/ChampionshipCircuit
-// produces the unlock result. Keys (design/assumptions-log.md task 6.4):
+// produces the unlock result. Keys (design/assumptions-log.md tasks 6.4/6.9):
 //   options/initials, options/wave-condition, options/sound-output,
-//   options/bgm, progress/unlocked-difficulty.
+//   options/bgm, options/course-orientation, progress/unlocked-difficulty.
 
 using System;
 using System.Globalization;
@@ -41,6 +41,14 @@ public sealed class GameOptions
     public bool BgmEnabled = true;
 
     /// <summary>
+    /// Course orientation for Time Trials and 2P VS (task 6.9, design.md
+    /// Decision 11; spec "Orientation availability and records"): Standard /
+    /// Mirrored / Reversed / MirroredReversed. The Expert circuit ignores this
+    /// option and always runs Reversed (ChampionshipCircuit.VariantFor).
+    /// </summary>
+    public CourseVariant CourseOrientation = CourseVariant.Standard;
+
+    /// <summary>
     /// Highest championship difficulty selectable: Normal always; Hard after
     /// clearing Normal; Expert after clearing Hard (game-modes spec
     /// "the next difficulty is unlocked", persisted per "Restart after unlock").
@@ -62,6 +70,7 @@ public sealed class GameOptions
             WaveCondition = WaveCondition,
             OutputMode = OutputMode,
             BgmEnabled = BgmEnabled,
+            CourseOrientation = CourseOrientation,
             UnlockedDifficulty = UnlockedDifficulty,
         };
     }
@@ -86,6 +95,10 @@ public sealed class OptionsStore
 
     /// <summary>Key for the BGM on/off toggle.</summary>
     public const string KeyBgmEnabled = "options/bgm";
+
+    /// <summary>Key for the course orientation (task 6.9; Time Trials / 2P VS
+    /// — the Expert circuit always runs Reversed regardless).</summary>
+    public const string KeyCourseOrientation = "options/course-orientation";
 
     /// <summary>Key for the highest unlocked championship difficulty.</summary>
     public const string KeyUnlockedDifficulty = "progress/unlocked-difficulty";
@@ -127,6 +140,12 @@ public sealed class OptionsStore
             options.BgmEnabled = bgmEnabled;
         }
 
+        string orientation = m_save.Load(KeyCourseOrientation);
+        if (Enum.TryParse(orientation, ignoreCase: true, out CourseVariant variant))
+        {
+            options.CourseOrientation = variant;
+        }
+
         string difficulty = m_save.Load(KeyUnlockedDifficulty);
         if (Enum.TryParse(difficulty, ignoreCase: true, out RaceDifficulty unlocked))
         {
@@ -149,6 +168,7 @@ public sealed class OptionsStore
         m_save.Save(KeyOutputMode, options.OutputMode.ToString());
         m_save.Save(KeyBgmEnabled, options.BgmEnabled
             ? "true" : "false");
+        m_save.Save(KeyCourseOrientation, options.CourseOrientation.ToString());
         m_save.Save(KeyUnlockedDifficulty,
             ((int)options.UnlockedDifficulty).ToString(CultureInfo.InvariantCulture));
     }

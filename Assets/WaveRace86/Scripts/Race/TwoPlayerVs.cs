@@ -162,6 +162,11 @@ public class TwoPlayerRaceSetup : MonoBehaviour
     {
         m_run = new TwoPlayerVs(Handicap);
 
+        // Task 6.9: the 2P VS course runs the orientation the player picked in
+        // Options → COURSE ORIENTATION (GameOptions.CourseOrientation); the
+        // course instantiation applies it via CourseLibrary.Get(id, variant)
+        // when it lands (records key by (courseId, variant) as usual).
+
         JetskiController[] jetskis = FindObjectsByType<JetskiController>(
             FindObjectsSortMode.None);
         if (jetskis.Length == 0)

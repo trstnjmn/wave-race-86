@@ -1,10 +1,13 @@
-// Wave Race 86 — options screen and initials entry (OpenSpec task 6.4).
+// Wave Race 86 — options screen and initials entry (OpenSpec tasks 6.4/6.9).
 //
 // Binding from openspec/changes/build-wave-race-86/specs/game-shell-and-flow/
 // spec.md "Options screen": "The Options screen SHALL offer Name Change, See
 // Records, Wave Conditions, Sound, Erase Course Records and Save And Load."
 // Scenario "Open options": all six options are listed and the current values
-// are visible (the status line under the title).
+// are visible (the status line under the title). Task 6.9 (design.md Decision
+// 11) adds a seventh entry, COURSE ORIENTATION, with the 4-variant selector
+// (Standard/Mirrored/Reversed/MirroredReversed) for Time Trials and 2P VS;
+// the six spec entries keep their relative order and wording.
 //
 // specs/game-modes/spec.md "Options and records": name changes, viewing time
 // and score records, wave conditions, sound settings, erasing course records
@@ -29,8 +32,10 @@ using UnityEngine.UI;
 using WaveRace86; // WaveCondition, WaveConditions, WaveSettings, CourseLibrary
 
 /// <summary>
-/// The six options entries (exact set and order from the game-shell spec
-/// "Options screen"). Sub-screens are driven by <see cref="OptionsMenu"/>.
+/// The options entries: the six from the game-shell spec "Options screen" in
+/// their exact order, plus the task 6.9 COURSE ORIENTATION entry (design.md
+/// Decision 11) directly after WAVE CONDITIONS. Sub-screens are driven by
+/// <see cref="OptionsMenu"/>.
 /// </summary>
 public static class OptionsEntries
 {
@@ -39,10 +44,18 @@ public static class OptionsEntries
         "NAME CHANGE",
         "SEE RECORDS",
         "WAVE CONDITIONS",
+        "COURSE ORIENTATION",
         "SOUND",
         "ERASE COURSE RECORDS",
         "SAVE AND LOAD",
     };
+
+    /// <summary>The four course orientations the selector offers, in enum
+    /// order (task 6.9, design.md Decision 11).</summary>
+    public static IReadOnlyList<string> OrientationLabels()
+    {
+        return new[] { "STANDARD", "MIRRORED", "REVERSED", "MIRRORED REVERSED" };
+    }
 
     /// <summary>The A–Z letters of the initials pad, in order.</summary>
     public static IReadOnlyList<string> Letters()
@@ -321,7 +334,7 @@ public class OptionsMenu : MonoBehaviour
     private static readonly Color TextWhite = new Color(0.910f, 1.000f, 1.000f);
     private static readonly Color DimWhite = new Color(0.750f, 0.800f, 0.800f);
 
-    private enum Screen { Main, Records, WaveConditions, Sound, EraseCourse, EraseConfirm, SaveLoad }
+    private enum Screen { Main, Records, WaveConditions, Orientation, Sound, EraseCourse, EraseConfirm, SaveLoad }
 
     private MenuNav m_nav;
     private InputSystemSource m_source;
@@ -434,9 +447,10 @@ public class OptionsMenu : MonoBehaviour
                     case 0: OpenNameChange(); break;
                     case 1: ShowScreen(Screen.Records); break;
                     case 2: ShowScreen(Screen.WaveConditions); break;
-                    case 3: ShowScreen(Screen.Sound); break;
-                    case 4: ShowScreen(Screen.EraseCourse); break;
-                    case 5: ShowScreen(Screen.SaveLoad); break;
+                    case 3: ShowScreen(Screen.Orientation); break;
+                    case 4: ShowScreen(Screen.Sound); break;
+                    case 5: ShowScreen(Screen.EraseCourse); break;
+                    case 6: ShowScreen(Screen.SaveLoad); break;
                 }
                 break;
 
@@ -446,6 +460,19 @@ public class OptionsMenu : MonoBehaviour
                 m_options.Save(m_current);
                 ApplyWaveConditionToScene(m_current.WaveCondition);
                 m_statusMessage = "WAVES: " + m_current.WaveCondition.ToString().ToUpperInvariant();
+                ShowScreen(Screen.Main);
+                break;
+
+            case Screen.Orientation:
+                // STANDARD / MIRRORED / REVERSED / MIRRORED REVERSED (task
+                // 6.9): selecting saves immediately, same pattern as the wave
+                // conditions. Time Trials / 2P VS run the chosen orientation;
+                // the Expert circuit always runs Reversed regardless
+                // (ChampionshipCircuit.VariantFor).
+                m_current.CourseOrientation = (CourseVariant)index;
+                m_options.Save(m_current);
+                m_statusMessage = "ORIENTATION: "
+                    + OptionsEntries.OrientationLabels()[index];
                 ShowScreen(Screen.Main);
                 break;
 
@@ -521,6 +548,7 @@ public class OptionsMenu : MonoBehaviour
                 break;
             case Screen.Records:
             case Screen.WaveConditions:
+            case Screen.Orientation:
             case Screen.Sound:
             case Screen.EraseCourse:
             case Screen.EraseConfirm:
@@ -642,6 +670,29 @@ public class OptionsMenu : MonoBehaviour
                     new Vector2(0.5f, 0.05f), TextAnchor.MiddleCenter);
                 break;
 
+            case Screen.Orientation:
+                // Task 6.9: the 4-variant orientation selector (design.md
+                // Decision 11). The selected entry is marked so the current
+                // value is visible, same as the status line on the main list.
+                CreateTextIn("TitleBar", "COURSE ORIENTATION", 44, TextWhite,
+                    new Vector2(0.5f, 0.92f), TextAnchor.MiddleCenter);
+                CreateTextIn("Subtitle",
+                    "TIME TRIALS / 2P VS — EXPERT RUNS REVERSED", 22, DimWhite,
+                    new Vector2(0.5f, 0.85f), TextAnchor.MiddleCenter);
+                IReadOnlyList<string> orientationLabels = OptionsEntries.OrientationLabels();
+                List<string> orientationEntries = new List<string>(orientationLabels.Count);
+                for (int i = 0; i < orientationLabels.Count; i++)
+                {
+                    orientationEntries.Add(
+                        (CourseVariant)i == m_current.CourseOrientation
+                            ? orientationLabels[i] + "  *"
+                            : orientationLabels[i]);
+                }
+                AddEntries(orientationEntries, 0.55f, 0.42f, 34);
+                CreateTextIn("Hints", "(A) SELECT    (B) GO BACK", 22, DimWhite,
+                    new Vector2(0.5f, 0.05f), TextAnchor.MiddleCenter);
+                break;
+
             case Screen.Sound:
                 CreateTextIn("TitleBar", "SOUND", 44, TextWhite,
                     new Vector2(0.5f, 0.92f), TextAnchor.MiddleCenter);
@@ -701,6 +752,7 @@ public class OptionsMenu : MonoBehaviour
     {
         return "NAME: " + m_current.Initials +
                "    WAVES: " + m_current.WaveCondition.ToString().ToUpperInvariant() +
+               "    ORIENTATION: " + OptionsEntries.OrientationLabels()[(int)m_current.CourseOrientation] +
                "    SOUND: " + m_current.OutputMode.ToString().ToUpperInvariant() +
                "  BGM: " + (m_current.BgmEnabled ? "ON" : "OFF");
     }
@@ -732,7 +784,14 @@ public class OptionsMenu : MonoBehaviour
         string course = CourseLibrary.DisplayName(record.CourseId).ToUpperInvariant();
         string time = (record.BestTimeMillis / 1000d).ToString("0.000",
             System.Globalization.CultureInfo.InvariantCulture);
-        return course + "  " + time + "  " + record.Marker + "  " + record.Initials;
+        // Task 6.9: records are keyed by (courseId, orientation) — non-Standard
+        // variants carry their orientation label so the per-orientation records
+        // stay distinguishable on the SEE RECORDS screen.
+        string orientation = record.Variant == CourseVariant.Standard
+            ? string.Empty
+            : "  [" + OptionsEntries.OrientationLabels()[(int)record.Variant] + "]";
+        return course + "  " + time + "  " + record.Marker + "  " + record.Initials
+            + orientation;
     }
 
     private void AddEntries(IReadOnlyList<string> labels, float centerY, float span, float size)

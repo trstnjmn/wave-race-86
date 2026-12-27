@@ -272,6 +272,11 @@ public class MenuController : MonoBehaviour
                 }
                 m_championshipCircuit = new ChampionshipCircuit(
                     RaceSelection.Difficulty, RaceSelection.RiderId, options);
+                // Task 6.9: an Expert circuit runs all 8 courses in the
+                // Reversed orientation (m_championshipCircuit.Variant /
+                // ChampionshipCircuit.VariantFor) — the options orientation
+                // applies to Time Trials / 2P VS only. Course instantiation
+                // consumes the circuit's Variant when it lands.
                 m_raceManager.RaceEnded += OnChampionshipRaceEnded;
             }
 
