@@ -1207,3 +1207,14 @@ itself instead of asking the user. Format per entry:
   GameOptions.cs, UI/OptionsMenu.cs, Race/ChampionshipCircuit.cs,
   Race/TimeTrial.cs.
 - **Task:** 6.9
+
+## 2026-12-27 — Player product name for the Linux build
+- **Decision:** `LinuxBuild.BuildLinux()` sets `PlayerSettings.productName = "WaveRace86"`
+  (and `bundleVersion` from `Constants.VersionString`) before building, because the bootstrap
+  project still carried the template name `Wave-Race-86-Bootstrap` and Unity derives the Linux
+  executable name from it — the spec/task require `Builds/WaveRace86/WaveRace86.x86_64`.
+  Research pass skipped: task 7.1 is a pure tooling/build task (AGENTS.md /
+  design/autonomous-run.md allow skipping research for those).
+- **Source:** `openspec/changes/build-wave-race-86/tasks.md` task 7.1;
+  specs/build-and-release/spec.md "Linux build"; design.md Decision §9.
+- **Task:** 7.1
