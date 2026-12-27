@@ -693,3 +693,29 @@ Rules:
   5-per-tenth time score, the 50/+50 ring chain, move-type base points scaled by
   accuracy (sloppy = 50%) and a ramp speed gate; base values are the FAQ values
   ÷ 10 (see assumptions-log 6.5). No spec conflict.
+
+## 6.6 — Menu visual system (plates, sliders, tile frames)
+- **Queries:**
+  1. "Wave Race 64 menu screenshots watercraft selection handling engine grip tuning sliders"
+  2. "Wave Race 64 championship ranking points needed advance circuit rounds screen"
+- **Sources:**
+  - https://gamefaqs.gamespot.com/n64/199278-wave-race-64/faqs/12009 (Pyro_Vesten FAQ, "Customization Options")
+  - https://www.nintendo.com/eu/media/downloads/games_8/emanuals/nintendo_8/Manual_Nintendo64_WaveRace64_EN.pdf ("Watercraft Setting" NORMAL/CUSTOM)
+  - https://refuge.tokyo/nintendo64/00003_01.html (round points 7/4/2/1/0 and "points needed to advance" table per difficulty)
+- **Findings:**
+  1. WR64 tuning is three scales — HANDLING (Light↔Heavy), ENGINE (Dash↔Top End),
+     GRIP (Loose↔Tight) — drawn as horizontal bars with a marker at the current
+     value; NORMAL uses the bike's standard settings, CUSTOM allows free
+     adjustment (manual: "Normal Settings of the bikes are standard. Custom:
+     Make your own adjustments.").
+  2. The championship ranking display shows each rider's points plus the
+     "POINTS NEEDED TO ADVANCE" threshold; finishing positions award 7/4/2/1/0
+     points and the required total grows per round (per difficulty).
+  3. Watercraft Select shows four craft thumbnails chosen with the control
+     stick; 2P uses alternate color/paint variants of the same craft.
+- **Applied:** MenuSpriteFactory generates the red→yellow→blue slider track +
+  yellow marker, the black thumbnail tile frames (normal/selected green) and
+  the teal ranking plate used by 6.7; the RankingRow prefab carries rank,
+  thumbnail, name and POINTS value so the ranking screen can show the
+  "POINTS NEEDED TO ADVANCE" bottom line. No spec conflict — the palette and
+  slider colors are already fixed by design/menu-style.md.
