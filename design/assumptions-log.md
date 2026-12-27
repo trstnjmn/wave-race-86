@@ -1133,3 +1133,38 @@ itself instead of asking the user. Format per entry:
   design.md §10; research-log 6.7 (manual Watercraft Select/CIRCUIT RANKING,
   Giant Bomb slider + points); assumptions-log 6.6 (bold font, tile border tint).
 - **Task:** 6.7
+
+## 2026-12-27 — Task 6.8: menu-style.md sync decisions
+
+- **Question/finding:** tasks.md 6.8 asks to keep design/menu-style.md in sync with
+  the implemented screens (palette, controller hints, screen layouts). Several doc
+  details had drifted from the code. Resolved:
+  1. **Palette tokens:** the doc palette table now lists the exact field names of
+     `MenuTheme.cs` (PlateGreen split into PlateGreenTop/PlateGreenBottom,
+     RankingTeal into Top/Bottom, PreviewCyan into Top/Bottom, SliderRed/Yellow/Blue
+     as separate rows) and points at the generated instance
+     `Assets/WaveRace86/Art/UI/MenuTheme.asset` (task 6.6).
+  2. **".meta files alongside" acceptance:** the task's verification wording expects
+     `git status --short` to show the doc alongside generated `.meta` files. Tasks
+     6.6/6.7 already committed every generated `.meta` (verified: no asset under
+     `Assets/` lacks a `.meta`, working tree clean before this change), and 6.8 is a
+     docs-only sync that adds no new assets — so no new `.meta` files exist to show.
+     The doc change appears in `git status --short`; no `.meta` files were fabricated
+     or hand-edited.
+  3. **Main menu entries:** the implemented main menu stack is plain uGUI text
+     entries (selected entry tinted AccentLime), not the gradient bars the doc
+     previously described; the generated `UI/MenuEntry.prefab` plate bar exists but
+     is not instantiated by MenuController. The doc now describes the implemented
+     text stack and notes the prefab.
+  4. **Wizard screens:** Difficulty (`<MODE> — DIFFICULTY`, NORMAL/HARD/EXPERT) and
+     Course Select (uppercased CourseLibrary display names) are now documented as
+     implemented wizard steps; exact hint strings per screen are quoted from
+     MenuController (`(A) ENTER`, `(A) ENTER    (B) GO BACK`, title bar
+     `(A) ENTER    (B) GO BACK    LB/RB TUNING`, pause `(A) ENTER`).
+  5. **Pause overlay** (black 0.65 dimmer, PAUSED, CONTINUE/RETIRE/START FROM
+     BEGINNING/QUIT THE GAME) is documented since it is an implemented menu screen.
+- **Sources:** tasks.md 6.8; design/menu-style.md; Assets/WaveRace86/Scripts/UI/
+  MenuTheme.cs, MenuController.cs, WatercraftSelectScreen.cs, CircuitRankingScreen.cs;
+  Assets/WaveRace86/Editor/MenuSpriteFactory.cs; research-log 6.8 (N64 A/B menu
+  convention, NORMAL/CUSTOM defaults).
+- **Task:** 6.8

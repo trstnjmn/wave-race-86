@@ -747,3 +747,22 @@ Rules:
   in the lime accent and the bottom "POINTS NEEDED TO ADVANCE n" line from
   Scoring.PointsRequired. Rider names stay the game's own four (Kai/Mira/Rex/Sunny)
   per the spec's "Original derivation" requirement. No spec conflict.
+
+## 6.8 — Menu style doc sync (palette, controller hints, screen layouts)
+- **Queries:**
+  1. "Wave Race 64 menu screens watercraft select circuit ranking controller hints A enter B go back"
+  2. "Wave Race 64 manual \"watercraft setting\" normal custom handling engine grip menu"
+- **Sources:**
+  - https://www.nintendo.com/eu/media/downloads/games_8/emanuals/nintendo_8/Manual_Nintendo64_WaveRace64_EN.pdf
+    (title → START → Game Mode menu; Watercraft Select: pick one of the four jetskis
+    with the Control Stick, confirm with A; Watercraft Setting: NORMAL = standard
+    settings, CUSTOM = make your own adjustments)
+- **Findings:**
+  1. The N64 menu convention is A = confirm/enter, B = cancel/go back — matching the
+     implemented `(A) ENTER` / `(B) GO BACK` hint strings in MenuController.
+  2. Watercraft Select offers exactly four craft chosen with the stick; the manual
+     confirms NORMAL as the default standard setup and CUSTOM for self-adjustment,
+     consistent with the implemented locked-at-neutral NORMAL gauges.
+- **Applied:** menu-style.md now documents the implemented on-screen hint strings,
+  the Title → Main → Difficulty → Watercraft → Course wizard flow and the exact
+  MenuTheme.cs palette tokens. No spec conflict.

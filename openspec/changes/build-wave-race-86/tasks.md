@@ -59,7 +59,7 @@ Research is design reference only and never changes these specs.
 
 - [x] 6.6 Implement `UI/MenuTheme.cs` (ScriptableObject palette from `design/menu-style.md`), `Editor/MenuSpriteFactory.cs` (procedural 9-slice gradient plates, slider bars, tile frames) and UI prefabs under `Assets/WaveRace86/UI/`; verify `unity run . --timeout 600 -- -nographics -executeMethod MenuSpriteFactory.Build -logFile /tmp/opencode/wr86-menu-sprites.log` generates the sprites and compiles cleanly.
 - [x] 6.7 Implement the main menu, Watercraft Select and Circuit Ranking screens per `specs/menu-visual-design/spec.md` and `design/menu-style.md` (live 3D background, lime selection, A/B hints, NORMAL/CUSTOM tabs, 3 tuning sliders, rider preview, 4 ranking rows); verify `unity run . --timeout 600 -- -nographics -executeMethod SceneBuilder.BuildAll` succeeds and `WaveRace86SelfTest.Run` passes.
-- [ ] 6.8 Keep `design/menu-style.md` in sync with the implemented screens (palette, controller hints, screen layouts); verify the file is updated and `git status --short` shows it alongside generated `.meta` files.
+- [x] 6.8 Keep `design/menu-style.md` in sync with the implemented screens (palette, controller hints, screen layouts); verify the file is updated and `git status --short` shows it alongside generated `.meta` files.
 
 - [ ] 6.9 Add the course orientation selector (4 variants) to `UI/OptionsMenu.cs`, make Expert/Reverse use `Reversed`, and key `SaveService` records by `(courseId, variant)`; add self-tests for separate records and verify `WaveRace86SelfTest.Run` passes.
 
