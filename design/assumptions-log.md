@@ -1282,3 +1282,15 @@ itself instead of asking the user. Format per entry:
 - **Source:** AGENTS.md "Unity CLI runbook"; `unity license status` output
   (Unity Personal, assigned, with and without prefix).
 - **Task:** 7.3
+
+## 2026-12-27 12:55 — Final commit message for task 7.4
+- **Decision:** the final commit uses the exact message `Wave Race 86: Linux
+  MVP` from the task text (`git add -A && git commit -m "Wave Race 86: Linux
+  MVP"`) rather than the generic per-task `wr86 7.4:` prefix; task 7.4 is the
+  capstone commit of the change and names its own message. The commit also
+  carries the 7.4 checkbox flip and this run's log entries so
+  `git status --short` ends clean.
+- **Source:** `openspec/changes/build-wave-race-86/tasks.md` task 7.4 (exact
+  commit command); AGENTS.md commit-per-green-task convention (superseded by
+  the task's exact command for this capstone commit).
+- **Task:** 7.4

@@ -806,3 +806,11 @@ Rules:
 - **Sources:** n/a
 - **Findings:** n/a
 - **Applied:** no change; specs already definitive.
+
+## 7.4 — Final commit of the Linux MVP state (git)
+- **Query:** skipped — pure git/tooling task (commit the final state, verify
+  clean `git status` and the commit in `git log`), no Wave Race 64 gameplay
+  topic involved.
+- **Sources:** n/a
+- **Findings:** n/a
+- **Applied:** no change; specs already definitive.
