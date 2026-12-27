@@ -249,6 +249,15 @@ public class MenuController : MonoBehaviour
             AudioManager.Instance?.PlayMusic(AudioManager.TitleTrackId);
         }
 
+        // Task 7.2 / specs/build-and-release "AppImage smoke test": the packaged
+        // player logs this readiness marker once the title screen is up;
+        // tools/smoke-test-appimage.sh greps the player log for it as evidence
+        // that the AppImage launched and reached the title screen.
+        if (Role == MenuRole.Title)
+        {
+            Debug.Log("WaveRace86: title screen ready");
+        }
+
         if (Role == MenuRole.RacePause)
         {
             SetupRaceFromSelection();

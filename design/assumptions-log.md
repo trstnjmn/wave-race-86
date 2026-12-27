@@ -1218,3 +1218,40 @@ itself instead of asking the user. Format per entry:
 - **Source:** `openspec/changes/build-wave-race-86/tasks.md` task 7.1;
   specs/build-and-release/spec.md "Linux build"; design.md Decision §9.
 - **Task:** 7.1
+
+## 2026-12-27 — AppImage packaging and smoke test (task 7.2)
+- **Research pass skipped:** task 7.2 is a pure tooling/build task (AGENTS.md /
+  design/autonomous-run.md allow skipping research for those).
+- **Decisions:**
+  1. **Title-screen readiness marker:** the game had no runtime log marker, but
+     the spec scenario "Launch AppImage" requires the log to contain one. Added
+     `Debug.Log("WaveRace86: title screen ready")` to `MenuController.Start()`
+     (Title role, Boot.unity) and rebuilt the Linux player so the packaged
+     AppImage carries it (verified via `strings -el` on Assembly-CSharp.dll).
+  2. **Smoke-test launch mode:** headless `-batchmode -nographics -logFile
+     <log>` with a 90 s polling deadline (overridable via
+     `SMOKE_TIMEOUT_SECS`), TERM→KILL shutdown, log kept at
+     `/tmp/opencode/wr86-appimage-smoke.log` as evidence. Scene loading and
+     `MenuController.Start()` run in batchmode, so the marker stays valid
+     evidence; consistent with the project's headless-verification rule.
+  3. **Exception check:** case-sensitive grep for `Exception` (Unity exception
+     type names always carry the capitalised suffix; the game's own
+     caught-exception warnings do not contain that token). Verified 0 matches
+     on the clean run.
+  4. **Icon:** generated procedurally inside `tools/build-appimage.sh`
+     (python3 stdlib only; 256×256 original waves/sun motif with the
+     menu-style lime accent) — no committed binary asset, no Unity `.meta`
+     churn. Written to the AppDir root (appimagetool requires the
+     desktop-file icon there) and to `usr/share/icons/hicolor/256x256/apps/`.
+  5. **Missing-tool behaviour:** `build-appimage.sh` fails with the README
+     install command when appimagetool is absent (PATH, then
+     `/tmp/opencode/appimagetool`); `smoke-test-appimage.sh` skips with an
+     explicit WARNING (exit 0) when the AppImage is missing/not executable —
+     design.md Risks: "skipped with an explicit warning, not silently".
+  6. **AppDir exclusions:** the Burst `*DoNotShip*` folders and the unity-cli
+     `WaveRace86.provenance.json` are not packaged (metadata, not runtime).
+- **Source:** `openspec/changes/build-wave-race-86/tasks.md` task 7.2;
+  specs/build-and-release/spec.md "AppImage packaging" + "AppImage smoke
+  test"; design.md Decision §9 and Risks; README.md "Prerequisites";
+  Assets/WaveRace86/Scripts/UI/MenuController.cs.
+- **Task:** 7.2
